@@ -2,8 +2,8 @@
 {% block titulo %}{{ e.encabezado }}{% endblock %}
 
 {% block contenido %}
-<nav class="migas" aria-label="Migas de pan">
-  <a href="{{ volver }}">‹ {{ volver_etiqueta }}</a>
+<nav class="migas" aria-label="Migas de pan" data-i18n-attr="aria-label:ent.migas_aria">
+  <a href="{{ volver }}" data-i18n="ent.{{ volver_clave }}">‹ {{ volver_etiqueta }}</a>
   <span aria-hidden="true">/</span>
   <span>{{ e.persona }}</span>
 </nav>
@@ -14,7 +14,7 @@
   <p class="ficha-meta">
     {% if e.titulo %}{{ e.persona }}{% endif %}
     {% if e.lugar %}{{ ' · ' if e.titulo else '' }}{{ e.lugar }}{% endif %}
-    {% if e.duracion %}{{ ' · ' if (e.titulo or e.lugar) else '' }}Duración {{ e.duracion | duracion }}{% endif %}
+    {% if e.duracion %}{{ ' · ' if (e.titulo or e.lugar) else '' }}<span data-i18n="ent.duracion" data-i18n-args='{{ {"d": e.duracion | duracion} | tojson }}'>Duración {{ e.duracion | duracion }}</span>{% endif %}
   </p>
   {% endif %}
 </header>
@@ -24,7 +24,7 @@
 {% endfor %}
 
 <div class="entrevista-rejilla">
-  <section class="player" aria-label="Vídeo de la entrevista"
+  <section class="player" aria-label="Vídeo de la entrevista" data-i18n-attr="aria-label:ent.video_aria"
            id="reproductor"
            data-url-video="{{ url_video or '' }}"
            data-inicio="{{ seleccion.inicio if seleccion else '' }}"
@@ -39,8 +39,8 @@
 
       <div class="player-modo" id="modo" data-modo="{{ 'corte' if seleccion and seleccion.fin else 'completa' }}">
         <p class="modo-linea">
-          <span class="etiqueta" id="modo-etiqueta">{{ 'Corte' if seleccion and seleccion.fin else 'Entrevista completa' }}</span>
-          <span id="modo-texto">
+          <span class="etiqueta" id="modo-etiqueta" data-i18n="{{ 'ent.modo_corte' if seleccion and seleccion.fin else 'ent.modo_completa' }}">{{ 'Corte' if seleccion and seleccion.fin else 'Entrevista completa' }}</span>
+          <span id="modo-texto"{% if seleccion and seleccion.fin %} data-i18n="ent.modo_corte_texto" data-i18n-args='{{ {"t": seleccion.titulo, "a": seleccion.inicio | tiempo, "b": seleccion.fin | tiempo} | tojson }}'{% elif seleccion %} data-i18n="ent.modo_desde" data-i18n-args='{{ {"a": seleccion.inicio | tiempo} | tojson }}'{% else %} data-i18n="ent.modo_sin_limite"{% endif %}>
             {% if seleccion and seleccion.fin %}
               «{{ seleccion.titulo }}», de {{ seleccion.inicio | tiempo }} a {{ seleccion.fin | tiempo }}. La reproducción se detiene al final del corte.
             {% elif seleccion %}
@@ -51,9 +51,9 @@
           </span>
         </p>
         <p class="modo-acciones">
-          <button type="button" class="boton" id="btn-completa" hidden>Seguir viendo la entrevista completa</button>
-          <button type="button" class="boton-secundario" id="btn-repetir" hidden>Repetir el corte</button>
-          <button type="button" class="boton-secundario" id="btn-volver-corte" hidden>Volver al corte</button>
+          <button type="button" class="boton" id="btn-completa" hidden data-i18n="ent.btn_completa">Seguir viendo la entrevista completa</button>
+          <button type="button" class="boton-secundario" id="btn-repetir" hidden data-i18n="ent.btn_repetir">Repetir el corte</button>
+          <button type="button" class="boton-secundario" id="btn-volver-corte" hidden data-i18n="ent.btn_volver">Volver al corte</button>
         </p>
         <p class="mensaje-player" id="mensaje" role="status" aria-live="polite"></p>
         <p class="aviso-duracion" id="aviso-duracion" role="status" hidden></p>
@@ -61,15 +61,15 @@
       <p class="depuracion" id="depuracion" hidden></p>
     {% else %}
       <div class="video-falta" role="alert">
-        <h2>Vídeo no disponible</h2>
-        <p>No se encuentra el archivo «{{ video.esperado }}» ({{ video.motivo }}).</p>
-        <p>Colócalo en la carpeta que indica <code>MDF_VIDEOS_DIR</code> y recarga la página. Mientras tanto puedes leer los capítulos y la transcripción.</p>
+        <h2 data-i18n="ent.sin_video_h">Vídeo no disponible</h2>
+        <p data-i18n="ent.sin_video_a" data-i18n-args='{{ {"f": video.esperado, "m": video.motivo} | tojson }}'>No se encuentra el archivo «{{ video.esperado }}» ({{ video.motivo }}).</p>
+        <p><span data-i18n="ent.sin_video_b">Colócalo en la carpeta que indica</span> <code>MDF_VIDEOS_DIR</code> <span data-i18n="ent.sin_video_c">y recarga la página. Mientras tanto puedes leer los capítulos y la transcripción.</span></p>
       </div>
     {% endif %}
   </section>
 
   <aside class="indice" aria-labelledby="h-indice">
-    <h2 id="h-indice">{% if origen_capitulos == 'catalogo' %}En esta entrevista{% else %}Cortes de la búsqueda{% endif %}</h2>
+    <h2 id="h-indice" data-i18n="{{ 'ent.indice_catalogo' if origen_capitulos == 'catalogo' else 'ent.indice_busqueda' }}">{% if origen_capitulos == 'catalogo' %}En esta entrevista{% else %}Cortes de la búsqueda{% endif %}</h2>
     {% if capitulos %}
     <ol class="lista-tiempos" id="lista-capitulos">
       {% for c in capitulos %}
@@ -83,21 +83,21 @@
           <span class="cuerpo-item">
             <span class="titulo" lang="gl">{{ c.titulo }}</span>
             {% if c.resumen %}<span class="resumen" lang="gl">{{ c.resumen }}</span>{% endif %}
-            {% for aviso in c.avisos %}<span class="etiqueta etiqueta-aviso">Transcripción poco fiable</span>{% endfor %}
+            {% for aviso in c.avisos %}<span class="etiqueta etiqueta-aviso" data-i18n="ent.poco_fiable">Transcripción poco fiable</span>{% endfor %}
           </span>
         </button>
       </li>
       {% endfor %}
     </ol>
     {% if origen_capitulos == 'busqueda' %}
-    <p class="nota">Esta entrevista aún no tiene capítulos propios. Se listan solo los cortes que aparecen en la búsqueda guardada; pulsar uno reproduce ese corte.</p>
+    <p class="nota" data-i18n="ent.nota_sin_capitulos">Esta entrevista aún no tiene capítulos propios. Se listan solo los cortes que aparecen en la búsqueda guardada; pulsar uno reproduce ese corte.</p>
     {% endif %}
     {% else %}
-    <p class="nota">Esta entrevista no tiene capítulos ni cortes en la búsqueda guardada.</p>
+    <p class="nota" data-i18n="ent.nota_nada">Esta entrevista no tiene capítulos ni cortes en la búsqueda guardada.</p>
     {% endif %}
 
     {% if cortes and origen_capitulos == 'catalogo' %}
-    <h3 class="subindice">Cortes de esta búsqueda</h3>
+    <h3 class="subindice" data-i18n="ent.cortes_busqueda">Cortes de esta búsqueda</h3>
     <ol class="lista-tiempos" id="lista-cortes">
       {% for c in cortes %}
       <li>
@@ -110,17 +110,17 @@
       </li>
       {% endfor %}
     </ol>
-    <p class="nota">Pulsar un corte lo reproduce hasta su final; pulsar un capítulo salta a su inicio y sigue sin límite.</p>
+    <p class="nota" data-i18n="ent.nota_pulsar">Pulsar un corte lo reproduce hasta su final; pulsar un capítulo salta a su inicio y sigue sin límite.</p>
     {% endif %}
   </aside>
 </div>
 
 <section class="bloque" aria-labelledby="h-transcripcion">
-  <h2 id="h-transcripcion">Transcripción</h2>
+  <h2 id="h-transcripcion" data-i18n="ent.transcripcion">Transcripción</h2>
   {% if origen_transcripcion == 'busqueda' %}
-  <p class="nota">Todavía no hay transcripción completa cargada. Se muestra el texto de los cortes de la búsqueda guardada: no es la entrevista entera.</p>
+  <p class="nota" data-i18n="ent.nota_transc_busqueda">Todavía no hay transcripción completa cargada. Se muestra el texto de los cortes de la búsqueda guardada: no es la entrevista entera.</p>
   {% elif tramos_dudosos %}
-  <p class="nota">Los tramos marcados como «transcripción poco fiable» están tal como la entregó el modelo y conviene revisarlos con el audio.</p>
+  <p class="nota" data-i18n="ent.nota_dudosos">Los tramos marcados como «transcripción poco fiable» están tal como la entregó el modelo y conviene revisarlos con el audio.</p>
   {% endif %}
   {% if turnos %}
   <ol class="transcripcion" id="transcripcion">
@@ -129,65 +129,65 @@
         id="turno-{{ loop.index }}"
         data-inicio="{{ t.inicio }}" data-fin="{{ t.fin if t.fin else '' }}" data-clip="{{ t.clip_id or '' }}">
       <button type="button" class="turno-tiempo" {% if not url_video %}disabled{% endif %}
-              aria-label="Ir a {{ t.inicio | tiempo }}">{{ t.inicio | tiempo }}</button>
+              aria-label="Ir a {{ t.inicio | tiempo }}" data-i18n-attr="aria-label:ent.ir_a" data-i18n-args='{{ {"t": t.inicio | tiempo} | tojson }}'>{{ t.inicio | tiempo }}</button>
       <div class="turno-cuerpo">
         {% if t.hablante %}<p class="turno-hablante" {% if origen_transcripcion == 'busqueda' %}lang="gl"{% endif %}>{{ t.hablante }}</p>{% endif %}
         <p class="turno-texto"{% if t.tipo != 'evento' %} lang="gl"{% endif %}>{{ t.texto }}</p>
-        {% if t.dudoso %}<p class="turno-aviso"><span class="etiqueta etiqueta-aviso">Transcripción poco fiable</span> {{ t.dudoso }}</p>{% endif %}
-        {% if t.tras_pausa and origen_transcripcion == 'catalogo' %}<p class="turno-pausa">{{ t.pausa | round | int }} s de silencio antes</p>{% endif %}
+        {% if t.dudoso %}<p class="turno-aviso"><span class="etiqueta etiqueta-aviso" data-i18n="ent.poco_fiable">Transcripción poco fiable</span> {{ t.dudoso }}</p>{% endif %}
+        {% if t.tras_pausa and origen_transcripcion == 'catalogo' %}<p class="turno-pausa" data-i18n="ent.pausa" data-i18n-args='{{ {"s": t.pausa | round | int} | tojson }}'>{{ t.pausa | round | int }} s de silencio antes</p>{% endif %}
       </div>
     </li>
     {% endfor %}
   </ol>
   {% else %}
-  <p class="nota">No hay transcripción disponible para esta entrevista.</p>
+  <p class="nota" data-i18n="ent.sin_transcripcion">No hay transcripción disponible para esta entrevista.</p>
   {% endif %}
 </section>
 
 <section class="bloque" aria-labelledby="h-contexto">
-  <h2 id="h-contexto">Contexto y uso</h2>
+  <h2 id="h-contexto" data-i18n="ent.contexto">Contexto y uso</h2>
   <dl class="datos-fuente">
-    <dt>Persona</dt><dd>{{ e.persona }}</dd>
-    <dt>Identificador</dt><dd><code>{{ e.interview_id }}</code></dd>
-    {% if e.coleccion %}<dt>Colección</dt><dd>{{ e.coleccion }}</dd>{% endif %}
-    <dt>Créditos, fecha y condiciones de uso</dt><dd>Pendientes de incorporar a los datos del portal.</dd>
+    <dt data-i18n="ent.persona">Persona</dt><dd>{{ e.persona }}</dd>
+    <dt data-i18n="ent.identificador">Identificador</dt><dd><code>{{ e.interview_id }}</code></dd>
+    {% if e.coleccion %}<dt data-i18n="ent.coleccion">Colección</dt><dd>{{ e.coleccion }}</dd>{% endif %}
+    <dt data-i18n="ent.creditos">Créditos, fecha y condiciones de uso</dt><dd data-i18n="ent.creditos_valor">Pendientes de incorporar a los datos del portal.</dd>
   </dl>
 
-  <h3 class="subindice">Procedencia de los datos</h3>
+  <h3 class="subindice" data-i18n="ent.procedencia">Procedencia de los datos</h3>
   {% if procedencia.vacia %}
-  <p class="nota">Los archivos cargados no traen datos de procedencia para esta entrevista.</p>
+  <p class="nota" data-i18n="ent.sin_procedencia">Los archivos cargados no traen datos de procedencia para esta entrevista.</p>
   {% else %}
   <dl class="datos-fuente procedencia">
     {% if procedencia.archivo_transcripcion %}
-    <dt>Transcripción</dt>
-    <dd>archivo <code>{{ procedencia.archivo_transcripcion }}</code>{% if procedencia.transcripcion_id %}, identificador <code>{{ procedencia.transcripcion_id }}</code>{% endif %}</dd>
+    <dt data-i18n="ent.p_transcripcion">Transcripción</dt>
+    <dd><span data-i18n="ent.p_archivo">archivo</span> <code>{{ procedencia.archivo_transcripcion }}</code>{% if procedencia.transcripcion_id %}<span data-i18n="ent.p_id">, identificador</span> <code>{{ procedencia.transcripcion_id }}</code>{% endif %}</dd>
     {% endif %}
     {% if procedencia.idioma_transcripcion %}
-    <dt>Idioma detectado</dt>
-    <dd><code>{{ procedencia.idioma_transcripcion }}</code>{% if procedencia.prob_idioma is not none %} (probabilidad {{ (procedencia.prob_idioma * 100) | round | int }} %){% endif %}</dd>
+    <dt data-i18n="ent.p_idioma">Idioma detectado</dt>
+    <dd><code>{{ procedencia.idioma_transcripcion }}</code>{% if procedencia.prob_idioma is not none %} <span data-i18n="ent.p_prob" data-i18n-args='{{ {"p": (procedencia.prob_idioma * 100) | round | int} | tojson }}'>(probabilidad {{ (procedencia.prob_idioma * 100) | round | int }} %)</span>{% endif %}</dd>
     {% endif %}
     {% if procedencia.duracion_audio %}
-    <dt>Duración del audio transcrito</dt><dd>{{ procedencia.duracion_audio | tiempo }} ({{ procedencia.duracion_audio }} s)</dd>
+    <dt data-i18n="ent.p_duracion">Duración del audio transcrito</dt><dd>{{ procedencia.duracion_audio | tiempo }} ({{ procedencia.duracion_audio }} s)</dd>
     {% endif %}
     {% if procedencia.archivo_fuente %}
-    <dt>Transcripción de origen</dt><dd><code>{{ procedencia.archivo_fuente }}</code></dd>
+    <dt data-i18n="ent.p_origen">Transcripción de origen</dt><dd><code>{{ procedencia.archivo_fuente }}</code></dd>
     {% endif %}
     {% if procedencia.modelo or procedencia.version_procesador or procedencia.version_prompt %}
-    <dt>Capítulos generados con</dt>
-    <dd>{% if procedencia.modelo %}modelo <code>{{ procedencia.modelo }}</code>{% endif %}{% if procedencia.version_procesador %}, procesador <code>{{ procedencia.version_procesador }}</code>{% endif %}{% if procedencia.version_prompt %}, prompt <code>{{ procedencia.version_prompt }}</code>{% endif %}{% if procedencia.creado %}, el {{ procedencia.creado }}{% endif %}</dd>
+    <dt data-i18n="ent.p_generado">Capítulos generados con</dt>
+    <dd>{% if procedencia.modelo %}<span data-i18n="ent.p_modelo">modelo</span> <code>{{ procedencia.modelo }}</code>{% endif %}{% if procedencia.version_procesador %}<span data-i18n="ent.p_procesador">, procesador</span> <code>{{ procedencia.version_procesador }}</code>{% endif %}{% if procedencia.version_prompt %}<span data-i18n="ent.p_prompt">, prompt</span> <code>{{ procedencia.version_prompt }}</code>{% endif %}{% if procedencia.creado %}<span data-i18n="ent.p_el" data-i18n-args='{{ {"f": procedencia.creado} | tojson }}'>, el {{ procedencia.creado }}</span>{% endif %}</dd>
     {% endif %}
     {% if procedencia.archivo_origen_temas or procedencia.n_capitulos %}
-    <dt>Capítulos</dt>
-    <dd>{{ procedencia.n_capitulos }} {{ 'capítulo' if procedencia.n_capitulos == 1 else 'capítulos' }}{% if procedencia.archivo_origen_temas %}, origen <code>{{ procedencia.archivo_origen_temas }}</code>{% endif %}{% if procedencia.idioma_temas %}, idioma <code>{{ procedencia.idioma_temas }}</code>{% endif %}</dd>
+    <dt data-i18n="ent.p_capitulos">Capítulos</dt>
+    <dd><span data-i18n="ent.p_n_capitulos" data-i18n-args='{{ {"n": procedencia.n_capitulos} | tojson }}'>{{ procedencia.n_capitulos }} {{ 'capítulo' if procedencia.n_capitulos == 1 else 'capítulos' }}</span>{% if procedencia.archivo_origen_temas %}<span data-i18n="ent.p_origen_temas">, origen</span> <code>{{ procedencia.archivo_origen_temas }}</code>{% endif %}{% if procedencia.idioma_temas %}<span data-i18n="ent.p_idioma_temas">, idioma</span> <code>{{ procedencia.idioma_temas }}</code>{% endif %}</dd>
     {% endif %}
   </dl>
   {% endif %}
   {% if not procedencia.modelo %}
-  <p class="nota">Los archivos cargados no indican el modelo, la versión del procesador ni la fecha de generación de capítulos y transcripción.</p>
+  <p class="nota" data-i18n="ent.nota_sin_modelo">Los archivos cargados no indican el modelo, la versión del procesador ni la fecha de generación de capítulos y transcripción.</p>
   {% endif %}
 
   {% if notas_transcripcion %}
-  <h3 class="subindice">Notas sobre la transcripción</h3>
+  <h3 class="subindice" data-i18n="ent.notas_transc">Notas sobre la transcripción</h3>
   <ul class="notas-transcripcion">
     {% for n in notas_transcripcion %}<li lang="gl">{{ n }}</li>{% endfor %}
   </ul>

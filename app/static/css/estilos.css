@@ -263,3 +263,59 @@ th { font-weight: 600; color: var(--tinta-suave); }
 @media (prefers-reduced-motion: reduce) {
   * { scroll-behavior: auto !important; transition: none !important; animation: none !important; }
 }
+
+/* ---------- Preferencias: accesibilidad e idioma ---------- */
+.preferencias { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; flex: 1 1 100%; }
+.btn-accesibilidad, .selector-idioma select {
+  font: inherit; font-size: 0.9rem; line-height: 1.2; color: var(--tinta); background: var(--superficie);
+  border: 1.5px solid var(--mar); border-radius: var(--radio); padding: 0.4rem 0.8rem; cursor: pointer;
+}
+.btn-accesibilidad:hover, .selector-idioma select:hover { background: var(--activo-fondo); }
+.btn-accesibilidad[aria-pressed="true"] { background: var(--mar); color: #fff; font-weight: 700; }
+/* El estado no depende solo del color: marca "✓" cuando está activo. */
+.btn-accesibilidad[aria-pressed="true"]::before { content: "✓ "; }
+.selector-idioma { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.9rem; color: var(--tinta-suave); }
+.selector-idioma select { padding-right: 0.4rem; }
+
+/* ---------- Modo accesible: texto grande y paleta de alto contraste ----------
+   Paleta azul / naranja oscuro sobre blanco: distinguible con daltonismo (protanopía,
+   deuteranopía, tritanopía) y con contraste WCAG AA o superior en texto normal. */
+html.accesible {
+  font-size: 125%;
+  --papel: #ffffff;
+  --superficie: #ffffff;
+  --tinta: #000000;
+  --tinta-suave: #1f1f1f;
+  --mar: #0b3d91;
+  --mar-oscuro: #06265c;
+  --ladrillo: #8a3a00;
+  --linea: #595959;
+  --aviso-fondo: #fff4d6;
+  --aviso-borde: #8a3a00;
+  --activo-fondo: #dbe8ff;
+  color-scheme: light;
+}
+html.accesible body { line-height: 1.7; }
+html.accesible a { text-decoration: underline; text-decoration-thickness: 0.12em; }
+html.accesible .navegacion a { text-decoration: none; border: 2px solid transparent; }
+html.accesible .navegacion a:hover { background: var(--activo-fondo); border-color: var(--mar); }
+html.accesible .navegacion a[aria-current="page"] { text-decoration: underline; border-color: #fff; outline: 2px solid var(--mar); }
+html.accesible :focus-visible { outline: 4px solid #000; box-shadow: 0 0 0 7px #ffbf00; outline-offset: 2px; }
+html.accesible .etiqueta { background: #e6e6e6; color: #000; border: 1px solid #000; }
+html.accesible .etiqueta-aviso { background: var(--aviso-fondo); color: #3d1a00; border: 2px solid var(--aviso-borde); }
+html.accesible .etiqueta-aviso::before { content: "⚠ "; }
+html.accesible .etiqueta-activo { background: var(--mar); color: #fff; border-color: #fff; }
+html.accesible .etiqueta-activo::before { content: "▶ "; }
+html.accesible .aviso-demo-sello { color: #3d1a00; }
+html.accesible .aviso-demo, html.accesible .aviso-vivo, html.accesible .aviso-datos, html.accesible .video-falta { border-width: 2px; }
+html.accesible .aviso-demo { border-left: 8px double var(--aviso-borde); }
+html.accesible .aviso-vivo { border-left: 8px solid var(--mar); }
+html.accesible input[type="search"], html.accesible input[type="text"], html.accesible select { border: 2px solid #000; }
+html.accesible .turno.dudoso { background: #fff4d6; border-left: 6px dashed var(--aviso-borde); }
+html.accesible .corte.activo { background: var(--activo-fondo); border-left-width: 8px; }
+html.accesible .item-tiempo:hover:not(:disabled) { background: var(--activo-fondo); }
+html.accesible .player-modo .mensaje-player { color: #3d1a00; font-weight: 600; }
+html.accesible .recopilacion .mensaje-player { color: #ffe08a; }
+html.accesible .btn-accesibilidad, html.accesible .selector-idioma select { border-color: #000; }
+html.accesible .selector-idioma { color: #000; }
+html.accesible code { background: #e6e6e6; }

@@ -1,36 +1,35 @@
 {# Aviso sobre el origen de los resultados: búsqueda guardada (demostración) o en directo. #}
 {% if busqueda.es_demo %}
-<aside class="aviso-demo" role="note" aria-label="Aviso de demostración">
-  <strong class="aviso-demo-sello">Demostración</strong>
+<aside class="aviso-demo" role="note" aria-label="Aviso de demostración" data-i18n-attr="aria-label:aviso.demo_aria">
+  <strong class="aviso-demo-sello" data-i18n="aviso.demo_sello">Demostración</strong>
   <p>
     {% if aviso_buscador %}
-      {{ aviso_buscador }} Se muestra la búsqueda guardada
+      {{ aviso_buscador }} <span data-i18n="aviso.se_muestra">Se muestra la búsqueda guardada</span>
     {% elif q %}
-      Se muestra la búsqueda guardada
+      <span data-i18n="aviso.se_muestra">Se muestra la búsqueda guardada</span>
     {% else %}
-      Estos resultados son de una búsqueda guardada
+      <span data-i18n="aviso.estos_son">Estos resultados son de una búsqueda guardada</span>
     {% endif %}
-    {%- if busqueda.consulta %} sobre «{{ busqueda.consulta }}»
-    {%- else %} (el archivo exportado no registra el texto de la consulta)
+    {%- if busqueda.consulta %} <span data-i18n="aviso.sobre" data-i18n-args='{{ {"c": busqueda.consulta} | tojson }}'>sobre «{{ busqueda.consulta }}»</span>
+    {%- else %} <span data-i18n="aviso.sin_consulta">(el archivo exportado no registra el texto de la consulta)</span>
     {%- endif %}
-    {%- if busqueda.fecha %}, exportada el {{ busqueda.fecha | fecha }}{% endif %}:
-    {{ busqueda.cortes | length }} cortes de {{ busqueda.n_entrevistas }} entrevistas.
-    {% if not q and buscador_listo %}Escribe una consulta para buscar en directo.
-    {% elif not q and motivo_buscador %}El buscador en directo no está disponible: {{ motivo_buscador }}.
+    {%- if busqueda.fecha %}<span data-i18n="aviso.exportada" data-i18n-args='{{ {"f": busqueda.fecha | fecha} | tojson }}'>, exportada el {{ busqueda.fecha | fecha }}</span>{% endif %}:
+    <span data-i18n="aviso.cortes" data-i18n-args='{{ {"n": busqueda.cortes | length, "m": busqueda.n_entrevistas} | tojson }}'>{{ busqueda.cortes | length }} cortes de {{ busqueda.n_entrevistas }} entrevistas.</span>
+    {% if not q and buscador_listo %}<span data-i18n="aviso.escribe">Escribe una consulta para buscar en directo.</span>
+    {% elif not q and motivo_buscador %}<span data-i18n="aviso.no_disp" data-i18n-args='{{ {"motivo": motivo_buscador} | tojson }}'>El buscador en directo no está disponible: {{ motivo_buscador }}.</span>
     {% endif %}
   </p>
 </aside>
 {% else %}
-<aside class="aviso-vivo" role="note" aria-label="Búsqueda en directo">
-  <strong class="aviso-vivo-sello">Búsqueda en directo</strong>
+<aside class="aviso-vivo" role="note" aria-label="Búsqueda en directo" data-i18n-attr="aria-label:aviso.vivo_aria">
+  <strong class="aviso-vivo-sello" data-i18n="aviso.vivo_aria">Búsqueda en directo</strong>
   <p>
     «{{ busqueda.consulta }}»
-    {%- if busqueda.terminos %}, con las palabras literales {{ busqueda.terminos | join(', ') }}{% endif %}
-    {%- if busqueda.tipo != 'ambos' %}, solo en {{ busqueda.tipo }}{% endif %}:
-    {{ busqueda.cortes | length }} cortes de {{ busqueda.n_entrevistas }} entrevistas.
-    Son los fragmentos más próximos en significado; no hay umbral de similitud, así que
-    <strong>no garantizan que respondan a la pregunta</strong>, y que no salga nada no
-    demuestra que nadie hable del asunto.
+    {%- if busqueda.terminos %}<span data-i18n="aviso.vivo_terminos" data-i18n-args='{{ {"t": busqueda.terminos | join(", ")} | tojson }}'>, con las palabras literales {{ busqueda.terminos | join(', ') }}</span>{% endif %}
+    {%- if busqueda.tipo != 'ambos' %}<span data-i18n="aviso.vivo_solo_{{ busqueda.tipo }}">, solo en {{ busqueda.tipo }}</span>{% endif %}:
+    <span data-i18n="aviso.cortes" data-i18n-args='{{ {"n": busqueda.cortes | length, "m": busqueda.n_entrevistas} | tojson }}'>{{ busqueda.cortes | length }} cortes de {{ busqueda.n_entrevistas }} entrevistas.</span>
+    <span data-i18n="aviso.vivo_a">Son los fragmentos más próximos en significado; no hay umbral de similitud, así que</span>
+    <strong data-i18n="aviso.vivo_b">no garantizan que respondan a la pregunta</strong><span data-i18n="aviso.vivo_c">, y que no salga nada no demuestra que nadie hable del asunto.</span>
   </p>
 </aside>
 {% endif %}

@@ -3,21 +3,35 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block titulo %}Mar de Fondo{% endblock %} · Mar de Fondo</title>
+  <title data-i18n-pagina="{% block titulo_clave %}{% endblock %}">{% block titulo %}Mar de Fondo{% endblock %} · Mar de Fondo</title>
   <link rel="stylesheet" href="/static/css/estilos.css">
+  <script src="/static/js/i18n.js"></script>
 </head>
 <body class="{% block clase_body %}{% endblock %}">
-  <a class="saltar" href="#contenido">Saltar al contenido</a>
+  <a class="saltar" href="#contenido" data-i18n="ui.saltar">Saltar al contenido</a>
 
   <header class="cabecera">
-    <a class="marca" href="/" aria-label="Mar de Fondo, inicio">
+    <div class="preferencias" role="group" aria-label="Preferencias de visualización" data-i18n-attr="aria-label:ui.preferencias">
+      <button type="button" id="btn-accesibilidad" class="btn-accesibilidad" aria-pressed="false"
+              title="Activa o desactiva el modo accesible: texto más grande y colores de alto contraste"
+              data-i18n="ui.accesibilidad" data-i18n-attr="title:ui.accesibilidad_titulo">Accesibilidad</button>
+      <label class="selector-idioma" for="selector-idioma">
+        <span data-i18n="ui.idioma">Idioma</span>
+        <select id="selector-idioma" title="Cambiar el idioma de la interfaz" data-i18n-attr="title:ui.idioma_titulo">
+          <option value="es" lang="es">Castellano</option>
+          <option value="gl" lang="gl">Galego</option>
+          <option value="en" lang="en">English</option>
+        </select>
+      </label>
+    </div>
+    <a class="marca" href="/" aria-label="Mar de Fondo, inicio" data-i18n-attr="aria-label:marca.aria">
       <span class="marca-nombre">Mar de Fondo.</span>
-      <span class="marca-sub">Archivo de memoria oral · aAntena</span>
+      <span class="marca-sub" data-i18n="marca.sub">Archivo de memoria oral · aAntena</span>
     </a>
-    <nav class="navegacion" aria-label="Principal">
-      <a href="/" {% if seccion == 'inicio' %}aria-current="page"{% endif %}>Explorar</a>
-      <a href="/catalogo" {% if seccion == 'catalogo' %}aria-current="page"{% endif %}>Entrevistas</a>
-      <a href="/resultados" {% if seccion == 'resultados' %}aria-current="page"{% endif %}>Búsqueda de demostración</a>
+    <nav class="navegacion" aria-label="Principal" data-i18n-attr="aria-label:nav.aria">
+      <a href="/" {% if seccion == 'inicio' %}aria-current="page"{% endif %} data-i18n="nav.explorar">Explorar</a>
+      <a href="/catalogo" {% if seccion == 'catalogo' %}aria-current="page"{% endif %} data-i18n="nav.entrevistas">Entrevistas</a>
+      <a href="/resultados" {% if seccion == 'resultados' %}aria-current="page"{% endif %} data-i18n="nav.demo">Búsqueda de demostración</a>
     </nav>
   </header>
 
@@ -26,7 +40,7 @@
   </main>
 
   <footer class="pie">
-    <p>Prototipo de desarrollo. Los resultados son fragmentos próximos en significado a la consulta, no una respuesta verificada ni una garantía de pertinencia.</p>
+    <p data-i18n="pie">Prototipo de desarrollo. Los resultados son fragmentos próximos en significado a la consulta, no una respuesta verificada ni una garantía de pertinencia.</p>
   </footer>
 
   {% block scripts %}{% endblock %}

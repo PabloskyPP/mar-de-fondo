@@ -1,70 +1,72 @@
 {% extends "base.html" %}
+{% block titulo_clave %}tit.resultados{% endblock %}
 {% block titulo %}Resultados{% endblock %}
 
 {% block contenido %}
 <header class="encabezado-pagina">
-  <h1>Resultados</h1>
+  <h1 data-i18n="res.h1">Resultados</h1>
 </header>
 
 <form class="buscador buscador-compacto" action="/resultados" method="get" role="search">
-  <label class="solo-lectores" for="q">Buscar en el archivo</label>
+  <label class="solo-lectores" for="q" data-i18n="buscar.label">Buscar en el archivo</label>
   <input id="q" name="q" type="search" value="{{ q or (busqueda.consulta if busqueda.es_demo else '') }}" autocomplete="off"
-         placeholder="Busca un tema, un lugar o una pregunta, en gallego o castellano">
-  <button type="submit">Buscar</button>
+         placeholder="Busca un tema, un lugar o una pregunta, en gallego o castellano"
+         data-i18n-attr="placeholder:buscar.placeholder">
+  <button type="submit" data-i18n="res.buscar">Buscar</button>
   <details class="opciones-busqueda" {% if tipo != 'ambos' or terminos %}open{% endif %}>
-    <summary>Opciones de búsqueda</summary>
+    <summary data-i18n="res.opciones">Opciones de búsqueda</summary>
     <div class="opciones-rejilla">
       <div class="campo">
-        <label for="f-tipo">Buscar en</label>
+        <label for="f-tipo" data-i18n="res.buscar_en">Buscar en</label>
         <select id="f-tipo" name="tipo">
-          <option value="ambos" {% if tipo == 'ambos' %}selected{% endif %}>Temas e historias</option>
-          <option value="temas" {% if tipo == 'temas' %}selected{% endif %}>Solo temas (segmentos continuos)</option>
-          <option value="historias" {% if tipo == 'historias' %}selected{% endif %}>Solo historias (pueden tener varios tramos)</option>
+          <option value="ambos" {% if tipo == 'ambos' %}selected{% endif %} data-i18n="res.tipo_ambos">Temas e historias</option>
+          <option value="temas" {% if tipo == 'temas' %}selected{% endif %} data-i18n="res.tipo_temas">Solo temas (segmentos continuos)</option>
+          <option value="historias" {% if tipo == 'historias' %}selected{% endif %} data-i18n="res.tipo_historias">Solo historias (pueden tener varios tramos)</option>
         </select>
       </div>
       <div class="campo campo-ancho">
-        <label for="f-terminos">Palabras que deben aparecer literalmente</label>
+        <label for="f-terminos" data-i18n="res.terminos">Palabras que deben aparecer literalmente</label>
         <input id="f-terminos" name="terminos" type="text" value="{{ terminos }}" autocomplete="off"
-               placeholder="p. ej. carburo, Venezuela (separadas por comas)">
+               placeholder="p. ej. carburo, Venezuela (separadas por comas)" data-i18n-attr="placeholder:res.terminos_ph">
       </div>
     </div>
-    <p class="nota">Las palabras literales filtran por texto exacto (sin distinguir mayúsculas ni acentos) en el título, el resumen y la transcripción. No sustituyen a la búsqueda por significado: la restringen.</p>
+    <p class="nota" data-i18n="res.terminos_nota">Las palabras literales filtran por texto exacto (sin distinguir mayúsculas ni acentos) en el título, el resumen y la transcripción. No sustituyen a la búsqueda por significado: la restringen.</p>
   </details>
 </form>
 {% if buscador_listo and not modelo_cargado %}
-<p class="nota-buscador">La primera consulta en directo tarda unos segundos: se carga el modelo.</p>
+<p class="nota-buscador" data-i18n="res.modelo">La primera consulta en directo tarda unos segundos: se carga el modelo.</p>
 {% endif %}
 
 {% include "_aviso_busqueda.html" %}
 
 {% if busqueda.avisos %}
 <div class="aviso-datos" role="alert">
-  <strong>Se han omitido datos no válidos de la lista exportada:</strong>
+  <strong data-i18n="res.datos_omitidos">Se han omitido datos no válidos de la lista exportada:</strong>
   <ul>{% for a in busqueda.avisos %}<li>{{ a }}</li>{% endfor %}</ul>
 </div>
 {% endif %}
 
 {% if sin_video %}
 <div class="aviso-datos" role="status">
-  <strong>Faltan los vídeos de {{ sin_video | length }} {{ 'entrevista' if sin_video | length == 1 else 'entrevistas' }}:</strong>
+  <strong data-i18n="res.sin_video" data-i18n-args='{{ {"n": sin_video | length} | tojson }}'>Faltan los vídeos de {{ sin_video | length }} {{ 'entrevista' if sin_video | length == 1 else 'entrevistas' }}:</strong>
   {{ sin_video | map(attribute='persona') | join(', ') }}.
-  Sus cortes siguen listados, pero no se pueden reproducir y se omiten en «Reproducir fragmentos».
+  <span data-i18n="res.sin_video_fin">Sus cortes siguen listados, pero no se pueden reproducir y se omiten en «Reproducir fragmentos».</span>
 </div>
 {% endif %}
 
 {% if busqueda.cortes %}
 {% if not busqueda.es_demo and busqueda.n_candidatos %}
 <details class="detalle-plan detalle-seleccion">
-  <summary>Cómo se ha construido esta lista</summary>
-  <p>El índice devolvió {{ busqueda.n_candidatos[0] }} temas y {{ busqueda.n_candidatos[1] }} historias
-     candidatos{% if busqueda.terminos %} que contienen las palabras indicadas{% endif %}. Se intercalan por posición (primero la historia)
+  <summary data-i18n="res.como">Cómo se ha construido esta lista</summary>
+  <p><span data-i18n="res.como_a" data-i18n-args='{{ {"t": busqueda.n_candidatos[0], "h": busqueda.n_candidatos[1]} | tojson }}'>El índice devolvió {{ busqueda.n_candidatos[0] }} temas y {{ busqueda.n_candidatos[1] }} historias
+     candidatos</span>{% if busqueda.terminos %} <span data-i18n="res.como_terminos">que contienen las palabras indicadas</span>{% endif %}. <span data-i18n="res.como_b">Se intercalan por posición (primero la historia)
      y se omite cada candidato cubierto en un 60 % o más por lo ya incluido de la misma entrevista.
-     Se prefieren como mucho dos fragmentos por persona al principio; el resto no se descarta, pasa al final de la lista.</p>
+     Se prefieren como mucho dos fragmentos por persona al principio; el resto no se descarta, pasa al final de la lista.</span></p>
   {% if busqueda.descartados %}
-  <p>Omitidos por solapamiento con lo ya incluido:</p>
+  <p data-i18n="res.omitidos">Omitidos por solapamiento con lo ya incluido:</p>
   <ul>
     {% for titulo, fraccion in busqueda.descartados %}
-    <li lang="gl">{{ titulo }}{% if fraccion is not none %} <span class="etiqueta">{{ (fraccion * 100) | round | int }} % ya cubierto</span>{% endif %}</li>
+    <li lang="gl">{{ titulo }}{% if fraccion is not none %} <span class="etiqueta" data-i18n="res.cubierto" data-i18n-args='{{ {"p": (fraccion * 100) | round | int} | tojson }}'>{{ (fraccion * 100) | round | int }} % ya cubierto</span>{% endif %}</li>
     {% endfor %}
   </ul>
   {% endif %}
@@ -72,31 +74,31 @@
 {% endif %}
 
 <div class="barra-lista">
-  <p class="contador" role="status">{{ busqueda.cortes | length }} cortes de ejemplo en {{ busqueda.n_entrevistas }} entrevistas</p>
-  <button id="btn-reproducir" class="boton" type="button" {% if not n_reproducibles %}disabled{% endif %}>
+  <p class="contador" role="status" data-i18n="res.contador" data-i18n-args='{{ {"n": busqueda.cortes | length, "m": busqueda.n_entrevistas} | tojson }}'>{{ busqueda.cortes | length }} cortes de ejemplo en {{ busqueda.n_entrevistas }} entrevistas</p>
+  <button id="btn-reproducir" class="boton" type="button" data-i18n="res.reproducir" {% if not n_reproducibles %}disabled{% endif %}>
     Reproducir fragmentos
   </button>
 </div>
 
 <div class="nota-plan">
 <p>
-  Reproduce {{ plan.resumen.n_tramos }} {{ 'tramo' if plan.resumen.n_tramos == 1 else 'tramos' }}
-  ({{ plan.resumen.duracion_total | duracion }}), pasando de una entrevista a otra.
+  <span data-i18n="res.plan" data-i18n-args='{{ {"n": plan.resumen.n_tramos, "d": plan.resumen.duracion_total | duracion} | tojson }}'>Reproduce {{ plan.resumen.n_tramos }} {{ 'tramo' if plan.resumen.n_tramos == 1 else 'tramos' }}
+  ({{ plan.resumen.duracion_total | duracion }}), pasando de una entrevista a otra.</span>
   {% if plan.resumen.repetido_evitado >= 1 %}
-    Se evitan {{ plan.resumen.repetido_evitado | duracion }} que se repetirían por cortes solapados de la misma entrevista.
+    <span data-i18n="res.plan_repetido" data-i18n-args='{{ {"d": plan.resumen.repetido_evitado | duracion} | tojson }}'>Se evitan {{ plan.resumen.repetido_evitado | duracion }} que se repetirían por cortes solapados de la misma entrevista.</span>
   {% endif %}
   </p>
   <details class="detalle-plan">
-    <summary>Ver cómo se encadenan</summary>
+    <summary data-i18n="res.encadenan">Ver cómo se encadenan</summary>
     <div class="tabla-envoltura">
       <table>
-        <caption class="solo-lectores">Tramos de la reproducción encadenada</caption>
-        <thead><tr><th scope="col">Orden</th><th scope="col">Persona</th><th scope="col">Intervalo</th><th scope="col">Cortes que cubre</th></tr></thead>
+        <caption class="solo-lectores" data-i18n="res.tabla_caption">Tramos de la reproducción encadenada</caption>
+        <thead><tr><th scope="col" data-i18n="res.th_orden">Orden</th><th scope="col" data-i18n="res.th_persona">Persona</th><th scope="col" data-i18n="res.th_intervalo">Intervalo</th><th scope="col" data-i18n="res.th_cortes">Cortes que cubre</th></tr></thead>
         <tbody>
         {% for t in tabla_plan %}
           <tr>
             <td>{{ loop.index }}</td>
-            <td>{{ t.persona }}{% if not t.url_video %} <span class="etiqueta etiqueta-aviso">sin vídeo</span>{% endif %}</td>
+            <td>{{ t.persona }}{% if not t.url_video %} <span class="etiqueta etiqueta-aviso" data-i18n="res.sin_video_et">sin vídeo</span>{% endif %}</td>
             <td>{{ t.inicio | tiempo }}–{{ t.fin | tiempo }}</td>
             <td>{% for c in t.cortes %}<a href="#{{ ancla_corte(c.clip_id) }}">{{ c.titulo }}</a>{{ ', ' if not loop.last }}{% endfor %}</td>
           </tr>
@@ -105,12 +107,12 @@
       </table>
     </div>
     {% if omitidos %}
-      <p>Cortes omitidos por estar ya incluidos en otros: {{ omitidos | map(attribute='titulo') | join(', ') }}.</p>
+      <p data-i18n="res.cortes_omitidos" data-i18n-args='{{ {"l": omitidos | map(attribute='titulo') | join(', ')} | tojson }}'>Cortes omitidos por estar ya incluidos en otros: {{ omitidos | map(attribute='titulo') | join(', ') }}.</p>
     {% endif %}
   </details>
 </div>
 
-<section id="recopilacion" class="recopilacion" hidden aria-label="Reproductor de fragmentos">
+<section id="recopilacion" class="recopilacion" hidden aria-label="Reproductor de fragmentos" data-i18n-attr="aria-label:res.reproductor_aria">
   <div class="recopilacion-video">
     <video id="video-lista" controls playsinline preload="metadata"></video>
   </div>
@@ -120,11 +122,11 @@
     <p class="rec-persona" id="lista-persona"></p>
     <p class="rec-intervalo" id="lista-intervalo"></p>
     <div class="rec-controles">
-      <button id="lista-anterior" class="boton-secundario" type="button">Corte anterior</button>
-      <button id="lista-siguiente" class="boton-secundario" type="button">Corte siguiente</button>
-      <button id="lista-cerrar" class="boton-secundario" type="button">Cerrar reproductor</button>
+      <button id="lista-anterior" class="boton-secundario" type="button" data-i18n="res.anterior">Corte anterior</button>
+      <button id="lista-siguiente" class="boton-secundario" type="button" data-i18n="res.siguiente">Corte siguiente</button>
+      <button id="lista-cerrar" class="boton-secundario" type="button" data-i18n="res.cerrar">Cerrar reproductor</button>
     </div>
-    <p><a id="lista-abrir" href="#">Abrir esta entrevista en el corte</a></p>
+    <p><a id="lista-abrir" href="#" data-i18n="res.abrir_corte">Abrir esta entrevista en el corte</a></p>
     <p id="lista-mensaje" class="mensaje-player" role="status" aria-live="polite"></p>
   </div>
 </section>
@@ -135,11 +137,11 @@
   {% set retorno = url_resultados(q, ancla, tipo, terminos) %}
   <li class="corte" id="{{ ancla }}" data-clip="{{ c.clip_id }}">
     <p class="corte-cabecera">
-      <span class="corte-n">Corte {{ loop.index }}</span>
-      <span class="etiqueta">{{ c.etiqueta_tipo }}</span>
-      {% if c.partes > 1 %}<span class="etiqueta">Parte {{ c.parte }} de {{ c.partes }}</span>{% endif %}
-      {% for b in c.banderas %}<span class="etiqueta etiqueta-aviso">Revisar: {{ b }}</span>{% endfor %}
-      <span class="etiqueta etiqueta-activo" hidden>Reproduciendo</span>
+      <span class="corte-n" data-i18n="res.corte_n" data-i18n-args='{{ {"n": loop.index} | tojson }}'>Corte {{ loop.index }}</span>
+      <span class="etiqueta" data-i18n="tipo.{{ c.etiqueta_tipo }}">{{ c.etiqueta_tipo }}</span>
+      {% if c.partes > 1 %}<span class="etiqueta" data-i18n="res.parte" data-i18n-args='{{ {"p": c.parte, "t": c.partes} | tojson }}'>Parte {{ c.parte }} de {{ c.partes }}</span>{% endif %}
+      {% for b in c.banderas %}<span class="etiqueta etiqueta-aviso" data-i18n="res.revisar" data-i18n-args='{{ {"b": b} | tojson }}'>Revisar: {{ b }}</span>{% endfor %}
+      <span class="etiqueta etiqueta-activo" hidden data-i18n="res.reproduciendo">Reproduciendo</span>
     </p>
     <h2 lang="gl">{{ c.titulo }}</h2>
     <p class="corte-meta">
@@ -149,13 +151,13 @@
     <p class="corte-extracto" lang="gl">{{ c.texto | extracto }}</p>
     {% if c.texto | length > 290 %}
     <details class="corte-completo">
-      <summary>Ver el texto completo del corte</summary>
+      <summary data-i18n="res.texto_completo">Ver el texto completo del corte</summary>
       <p lang="gl">{{ c.texto }}</p>
     </details>
     {% endif %}
     <p class="corte-acciones">
-      <a class="boton" href="{{ url_entrevista(c.interview_id, c.clip_id, retorno) }}">Ver corte desde {{ c.inicio | tiempo }}</a>
-      <a class="boton-secundario" href="{{ url_entrevista(c.interview_id, None, retorno) }}">Entrevista completa</a>
+      <a class="boton" href="{{ url_entrevista(c.interview_id, c.clip_id, retorno) }}" data-i18n="res.ver_corte" data-i18n-args='{{ {"t": c.inicio | tiempo} | tojson }}'>Ver corte desde {{ c.inicio | tiempo }}</a>
+      <a class="boton-secundario" href="{{ url_entrevista(c.interview_id, None, retorno) }}" data-i18n="res.completa">Entrevista completa</a>
     </p>
   </li>
   {% endfor %}
@@ -164,14 +166,14 @@
 <script type="application/json" id="plan-datos">{{ plan | tojson }}</script>
 {% elif not busqueda.es_demo %}
 <div class="vacio" role="status">
-  <h2>Ningún candidato cumple los filtros</h2>
-  <p>No se ha recuperado ningún fragmento{% if busqueda.terminos %} que contenga {{ busqueda.terminos | join(' y ') }}{% endif %}.
-     Eso no demuestra que nadie hable del asunto: prueba con otras palabras o quita las palabras literales.</p>
+  <h2 data-i18n="res.vacio_titulo">Ningún candidato cumple los filtros</h2>
+  <p><span data-i18n="res.vacio_a">No se ha recuperado ningún fragmento</span>{% if busqueda.terminos %} <span data-i18n="res.vacio_terminos" data-i18n-args='{{ {"t": busqueda.terminos | join(' y ')} | tojson }}'>que contenga {{ busqueda.terminos | join(' y ') }}</span>{% endif %}.
+     <span data-i18n="res.vacio_b">Eso no demuestra que nadie hable del asunto: prueba con otras palabras o quita las palabras literales.</span></p>
 </div>
 {% else %}
 <div class="vacio" role="status">
-  <h2>No hay cortes cargados</h2>
-  <p>No se ha podido leer la búsqueda guardada. Comprueba <code>MDF_DATOS_DIR</code> y <code>MDF_PLAYLIST_ARCHIVO</code>.</p>
+  <h2 data-i18n="res.sin_cortes_titulo">No hay cortes cargados</h2>
+  <p><span data-i18n="res.sin_cortes_a">No se ha podido leer la búsqueda guardada. Comprueba</span> <code>MDF_DATOS_DIR</code> <span data-i18n="res.sin_cortes_y">y</span> <code>MDF_PLAYLIST_ARCHIVO</code>.</p>
 </div>
 {% endif %}
 {% endblock %}

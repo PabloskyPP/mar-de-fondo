@@ -43,6 +43,13 @@
     return !!s && s.length > 0 && s.end(s.length - 1) >= t - 0.5;
   }
 
+  /** Texto traducido (i18n.js) o, si no está cargado, la plantilla en castellano. */
+  function tr(clave, params, plantilla) {
+    var texto = global.mdf && global.mdf.t ? global.mdf.t(clave, params) : null;
+    if (texto !== null) return texto;
+    return plantilla.replace(/\{(\w+)\}/g, function (m, k) { return params && k in params ? params[k] : m; });
+  }
+
   function reproducir(video) {
     var p = video.play();
     return p && typeof p.then === "function" ? p : Promise.resolve();
@@ -50,11 +57,9 @@
 
   function textoErrorVideo(video) {
     var codigo = video.error && video.error.code;
-    return (
-      "No se puede reproducir el vídeo" +
-      (codigo ? " (código " + codigo + ")" : "") +
-      ". Puede que el servidor no lo encuentre o que el navegador no admita el formato."
-    );
+    var sufijo = codigo ? tr("js.codigo", { c: codigo }, " (código {c})") : "";
+    return tr("js.error_video", { codigo: sufijo },
+      "No se puede reproducir el vídeo{codigo}. Puede que el servidor no lo encuentre o que el navegador no admita el formato.");
   }
 
   /**
@@ -212,19 +217,20 @@
       mostrar(ui.repetir, modo === "fin-corte");
       mostrar(ui.volver, modo === "completa" && !!corte);
       if (modo === "corte") {
-        ui.etiqueta.textContent = "Corte";
-        ui.texto.textContent = "«" + corte.titulo + "», de " + formatear(corte.inicio) + " a " +
-          formatear(corte.fin) + ". La reproducción se detiene al final del corte.";
+        ui.etiqueta.textContent = tr("js.corte", null, "Corte");
+        ui.texto.textContent = tr("js.corte_texto",
+          { t: corte.titulo, a: formatear(corte.inicio), b: formatear(corte.fin) },
+          "«{t}», de {a} a {b}. La reproducción se detiene al final del corte.");
       } else if (modo === "fin-corte") {
-        ui.etiqueta.textContent = "Corte terminado";
-        ui.texto.textContent = "El corte ha terminado en " + formatear(corte.fin) +
-          ". Puedes seguir con la entrevista completa o repetir el corte.";
+        ui.etiqueta.textContent = tr("js.corte_terminado", null, "Corte terminado");
+        ui.texto.textContent = tr("js.fin_texto", { b: formatear(corte.fin) },
+          "El corte ha terminado en {b}. Puedes seguir con la entrevista completa o repetir el corte.");
       } else {
-        ui.etiqueta.textContent = "Entrevista completa";
+        ui.etiqueta.textContent = tr("js.completa", null, "Entrevista completa");
         ui.texto.textContent = corte
-          ? "Sin límite de final. El corte «" + corte.titulo + "» era de " + formatear(corte.inicio) +
-            " a " + formatear(corte.fin) + "."
-          : "Sin límite de final.";
+          ? tr("js.completa_corte", { t: corte.titulo, a: formatear(corte.inicio), b: formatear(corte.fin) },
+            "Sin límite de final. El corte «{t}» era de {a} a {b}.")
+          : tr("js.sin_limite", null, "Sin límite de final.");
       }
     }
 
@@ -242,9 +248,10 @@
       var dif = Math.abs(video.duration - duracionEsperada);
       if (dif > TOLERANCIA_DURACION) {
         ui.duracion.hidden = false;
-        ui.duracion.textContent = "Atención: el vídeo dura " + formatear(video.duration) +
-          " y la transcripción corresponde a un audio de " + formatear(duracionEsperada) +
-          ". Si no son el mismo material, los capítulos y la transcripción pueden no caer en el instante correcto.";
+        ui.duracion.textContent = tr("js.aviso_duracion",
+          { v: formatear(video.duration), t: formatear(duracionEsperada) },
+          "Atención: el vídeo dura {v} y la transcripción corresponde a un audio de {t}. " +
+          "Si no son el mismo material, los capítulos y la transcripción pueden no caer en el instante correcto.");
       } else {
         ui.duracion.hidden = true;
       }
@@ -252,9 +259,9 @@
 
     function avisoSalto(r) {
       depuracion(r);
-      if (r.fueraDeRango) mensaje("El corte empieza después del final del vídeo; se ha ido al último instante disponible.");
+      if (r.fueraDeRango) mensaje(tr("js.fuera_rango", null, "El corte empieza después del final del vídeo; se ha ido al último instante disponible."));
       else if (!r.saltoOk || r.sinRangos)
-        mensaje("Este navegador no ha podido saltar a ese segundo. El servidor de vídeo debe admitir peticiones por rangos.");
+        mensaje(tr("js.sin_rangos", null, "Este navegador no ha podido saltar a ese segundo. El servidor de vídeo debe admitir peticiones por rangos."));
       else mensaje("");
     }
 
@@ -263,7 +270,7 @@
     function intentarReproducir() {
       return reproducir(video).catch(function (err) {
         if (err && err.name === "NotAllowedError") {
-          mensaje("El navegador ha bloqueado el inicio automático. Pulsa reproducir para empezar.");
+          mensaje(tr("js.auto_bloqueado", null, "El navegador ha bloqueado el inicio automático. Pulsa reproducir para empezar."));
         } else if (err && err.name !== "AbortError") {
           mensaje(textoErrorVideo(video));
         }
@@ -337,7 +344,7 @@
       ultimaPeticion = { etiqueta: (rotulo ? rotulo.textContent : "").trim().slice(0, 48), t: inicio };
       if (clip && fin !== null && fin > inicio) {
         var t = el.querySelector(".titulo") || el.querySelector(".turno-hablante");
-        corte = { inicio: inicio, fin: fin, clipId: clip, titulo: t ? t.textContent : "Corte" };
+        corte = { inicio: inicio, fin: fin, clipId: clip, titulo: t ? t.textContent : tr("js.corte", null, "Corte") };
         actualizarUrl(clip);
         empezarCorte(true);
       } else {
@@ -374,7 +381,7 @@
         var t = video.currentTime;
         if (t < corte.inicio - 0.5 || t > corte.fin) {
           pasarACompleta(false);
-          mensaje("Has salido del corte: ahora se reproduce la entrevista completa.");
+          mensaje(tr("js.salio_corte", null, "Has salido del corte: ahora se reproduce la entrevista completa."));
         }
       }
     });
@@ -483,11 +490,11 @@
     }
 
     function pintarTramo(t) {
-      ui.posicion.textContent = "Tramo " + (t.i + 1) + " de " + tramos.length;
+      ui.posicion.textContent = tr("js.tramo", { i: t.i + 1, n: tramos.length }, "Tramo {i} de {n}");
       ui.titulo.textContent = t.titulo;
       ui.persona.textContent = t.persona;
       ui.intervalo.textContent = formatear(t.inicio) + "–" + formatear(t.fin) +
-        (t.mas_cortes > 0 ? " · une " + (t.mas_cortes + 1) + " cortes solapados" : "");
+        (t.mas_cortes > 0 ? tr("js.une", { n: t.mas_cortes + 1 }, " · une {n} cortes solapados") : "");
       var volver = global.location.pathname + global.location.search + "#" + t.anclas[0];
       ui.abrir.setAttribute("href", t.url_entrevista + "&volver=" + encodeURIComponent(volver));
       marcarActivos(t);
@@ -497,8 +504,8 @@
       vigilante.desarmar();
       video.pause();
       limpiarActivos();
-      ui.posicion.textContent = "Fin de la recopilación";
-      mensaje("Se han reproducido todos los tramos. Pulsa «Reproducir fragmentos» para empezar de nuevo.");
+      ui.posicion.textContent = tr("js.fin_recopilacion", null, "Fin de la recopilación");
+      mensaje(tr("js.todo_reproducido", null, "Se han reproducido todos los tramos. Pulsa «Reproducir fragmentos» para empezar de nuevo."));
     }
 
     function ir(i, sentido) {
@@ -511,21 +518,21 @@
         k += sentido;
       }
       if (k >= tramos.length) { terminar(); return Promise.resolve(); }
-      if (k < 0) { mensaje("No hay un corte anterior con vídeo."); return Promise.resolve(); }
+      if (k < 0) { mensaje(tr("js.sin_anterior", null, "No hay un corte anterior con vídeo.")); return Promise.resolve(); }
 
       indice = k;
       var t = tramos[k];
       pintarTramo(t);
       mensaje(omitidas.length
-        ? "Se omiten tramos sin vídeo disponible (" + omitidas.join(", ") + ")."
+        ? tr("js.omitidos", { l: omitidas.join(", ") }, "Se omiten tramos sin vídeo disponible ({l}).")
         : "");
 
       return prepararVideo(video, t.url_video, t.inicio, function (x) { saltoInterno = x; })
         .then(function (r) {
           if (mia !== generacion) return;
           if (!r.saltoOk || r.sinRangos) {
-            mensaje("Este navegador no ha podido saltar a " + formatear(t.inicio) +
-              ". El servidor de vídeo debe admitir peticiones por rangos.");
+            mensaje(tr("js.sin_salto", { t: formatear(t.inicio) },
+              "Este navegador no ha podido saltar a {t}. El servidor de vídeo debe admitir peticiones por rangos."));
           }
           vigilante.armar(t.fin);
           return reproducir(video);
@@ -533,11 +540,11 @@
         .catch(function (err) {
           if (mia !== generacion) return;
           if (err && err.name === "NotAllowedError") {
-            mensaje("El navegador ha bloqueado la reproducción. Pulsa reproducir en el vídeo.");
+            mensaje(tr("js.bloqueada", null, "El navegador ha bloqueado la reproducción. Pulsa reproducir en el vídeo."));
           } else if (err && err.name === "AbortError") {
             return;
           } else {
-            mensaje("No se pudo cargar el vídeo de " + t.persona + ". Se pasa al siguiente corte.");
+            mensaje(tr("js.no_carga", { p: t.persona }, "No se pudo cargar el vídeo de {p}. Se pasa al siguiente corte."));
             setTimeout(function () { if (mia === generacion) ir(k + 1, 1); }, 1500);
           }
         });
@@ -573,7 +580,7 @@
       var t = tramos[indice];
       if (video.currentTime < t.inicio - 0.5 || video.currentTime > t.fin) {
         vigilante.desarmar();
-        mensaje("Has salido del tramo: la reproducción sigue sin límite. Usa «Corte siguiente» para volver a la recopilación.");
+        mensaje(tr("js.salio_tramo", null, "Has salido del tramo: la reproducción sigue sin límite. Usa «Corte siguiente» para volver a la recopilación."));
       }
     });
     video.addEventListener("seeked", function () { saltoInterno = null; });

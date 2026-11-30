@@ -264,13 +264,13 @@ def test_un_corte_en_directo_abre_la_entrevista_en_su_segundo_y_vuelve(cliente_v
     html = cliente_vivo.get("/resultados", params={"q": q, "tipo": "historias", "terminos": "palillo"}).text
     assert "solo en historias" in html and "palillo" in html
     api = {c["clip_id"]: c for c in cliente_vivo.get("/api/buscar", params={"q": q, "tipo": "historias", "terminos": "palillo"}).json()["cortes"]}
-    enlaces = [unescape(h) for h in re.findall(r'<a class="boton" href="([^"]+)">Ver corte', html)]
+    enlaces = [unescape(h) for h in re.findall(r'<a class="boton" href="([^"]+)"[^>]*>Ver corte', html)]
     assert enlaces and len(enlaces) == len(api)
     for href in enlaces:
         clip = parse_qs(urlsplit(href).query)["clip"][0]
         pagina = cliente_vivo.get(href)
         assert pagina.status_code == 200 and f'data-inicio="{api[clip]["inicio"]}"' in pagina.text
-        volver = unescape(re.search(r'<a href="([^"]+)">‹ Volver a resultados', pagina.text).group(1))
+        volver = unescape(re.search(r'<a href="([^"]+)"[^>]*>‹ Volver a resultados', pagina.text).group(1))
         destino = urlsplit(volver)
         assert destino.path == "/resultados" and destino.fragment == f"corte-{clip}"
         assert parse_qs(destino.query) == {"q": [q], "tipo": ["historias"], "terminos": ["palillo"]}

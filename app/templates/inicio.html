@@ -1,37 +1,38 @@
 {% extends "base.html" %}
+{% block titulo_clave %}tit.inicio{% endblock %}
 {% block titulo %}Inicio{% endblock %}
 
 {% block contenido %}
 <section class="portada">
-  <p class="sobretitulo">Voces para escuchar el territorio</p>
-  <h1>Cada recuerdo abre otra historia.</h1>
-  <p class="entradilla">Explora entrevistas, encuentra relatos y escucha a las personas que los cuentan.</p>
+  <p class="sobretitulo" data-i18n="inicio.sobretitulo">Voces para escuchar el territorio</p>
+  <h1 data-i18n="inicio.h1">Cada recuerdo abre otra historia.</h1>
+  <p class="entradilla" data-i18n="inicio.entradilla">Explora entrevistas, encuentra relatos y escucha a las personas que los cuentan.</p>
 
   <form class="buscador" action="/resultados" method="get" role="search">
-    <label class="solo-lectores" for="q">Buscar en el archivo</label>
+    <label class="solo-lectores" for="q" data-i18n="buscar.label">Buscar en el archivo</label>
     <input id="q" name="q" type="search" autocomplete="off"
-           placeholder="Busca un tema, un lugar o una pregunta, en gallego o castellano">
-    <button type="submit">Buscar en el archivo</button>
+           placeholder="Busca un tema, un lugar o una pregunta, en gallego o castellano"
+           data-i18n-attr="placeholder:buscar.placeholder">
+    <button type="submit" data-i18n="buscar.label">Buscar en el archivo</button>
   </form>
 
   {% if buscador_listo %}
   <p class="nota-buscador">
-    Escribe una pregunta o unas palabras, en gallego o castellano: se buscan fragmentos de
-    entrevistas por su significado. La primera consulta tarda unos segundos. Mientras tanto,
-    puedes ver <a href="/resultados">una búsqueda guardada de ejemplo</a>.
+    <span data-i18n="inicio.nota_listo">Escribe una pregunta o unas palabras, en gallego o castellano: se buscan fragmentos de entrevistas por su significado. La primera consulta tarda unos segundos. Mientras tanto, puedes ver</span>
+    <a href="/resultados" data-i18n="inicio.nota_listo_enlace">una búsqueda guardada de ejemplo</a>.
   </p>
   {% else %}
   <p class="nota-buscador">
-    El buscador en directo no está disponible ({{ motivo_buscador }}). La caja abre una
-    <a href="/resultados">búsqueda guardada de demostración</a>
-    ({{ busqueda.cortes | length }} cortes de {{ busqueda.n_entrevistas }} entrevistas).
+    <span data-i18n="inicio.nota_off" data-i18n-args='{{ {"motivo": motivo_buscador} | tojson }}'>El buscador en directo no está disponible ({{ motivo_buscador }}). La caja abre una</span>
+    <a href="/resultados" data-i18n="inicio.nota_off_enlace">búsqueda guardada de demostración</a>
+    <span data-i18n="inicio.nota_off_fin" data-i18n-args='{{ {"n": busqueda.cortes | length, "m": busqueda.n_entrevistas} | tojson }}'>({{ busqueda.cortes | length }} cortes de {{ busqueda.n_entrevistas }} entrevistas).</span>
   </p>
   {% endif %}
 </section>
 
 {% if temas %}
 <section class="bloque" aria-labelledby="h-temas">
-  <h2 id="h-temas">¿Por dónde quieres empezar?</h2>
+  <h2 id="h-temas" data-i18n="inicio.temas">¿Por dónde quieres empezar?</h2>
   <ul class="fichas-tema">
     {% for tema in temas %}
     <li><a href="/resultados?q={{ tema | urlencode }}">{{ tema }}</a></li>
@@ -42,8 +43,8 @@
 
 <section class="bloque" aria-labelledby="h-voces">
   <div class="bloque-cabecera">
-    <h2 id="h-voces">Conoce las voces</h2>
-    <a href="/catalogo">Ver todas las entrevistas</a>
+    <h2 id="h-voces" data-i18n="inicio.voces">Conoce las voces</h2>
+    <a href="/catalogo" data-i18n="inicio.ver_todas">Ver todas las entrevistas</a>
   </div>
   <ul class="voces">
     {% for e in entrevistas %}
