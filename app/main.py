@@ -426,6 +426,8 @@ def crear_app(ajustes: Ajustes | None = None, buscador: Buscador | None = None) 
             "url_video": f"/videos/{interview_id}" if video.disponible else None,
             "seleccion": seleccion, "avisos": avisos, "cortes": cortes,
             "volver": volver_url,
+            "volver_clave": "volver_resultados" if volver_url.startswith("/resultados")
+                            else "volver_catalogo" if volver_url == "/catalogo" else "volver_inicio",
             "volver_etiqueta": "Volver a resultados" if volver_url.startswith("/resultados")
                                else "Volver al catálogo" if volver_url == "/catalogo" else "Volver al inicio",
             **_capitulos_y_texto(entrevista, cortes),
@@ -549,8 +551,14 @@ def crear_app(ajustes: Ajustes | None = None, buscador: Buscador | None = None) 
                                 headers=getattr(exc, "headers", None))
         mensaje = exc.detail if exc.status_code != 404 or "entrevista" in str(exc.detail) \
             else "No existe esta página."
+        clave, args = None, {}
+        if mensaje == "No existe esta página.":
+            clave = "err.pagina"
+        elif (m := re.fullmatch(r"No existe la entrevista «(.*)»\.", str(mensaje), re.S)):
+            clave, args = "err.entrevista", {"id": m.group(1)}
         return responder(request, "error.html", {
             "seccion": "", "codigo": exc.status_code, "mensaje": mensaje,
+            "mensaje_clave": clave, "mensaje_args": args,
         }, status=exc.status_code)
 
     return app

@@ -1,39 +1,40 @@
 {% extends "base.html" %}
+{% block titulo_clave %}tit.entrevistas{% endblock %}
 {% block titulo %}Entrevistas{% endblock %}
 
 {% block contenido %}
 <header class="encabezado-pagina">
-  <h1>Entrevistas</h1>
+  <h1 data-i18n="cat.h1">Entrevistas</h1>
   <p class="contador" role="status">
-    {% if hay_filtros %}{{ filas | length }} de {{ total }} entrevistas{% else %}{{ total }} entrevistas{% endif %}
+    {% if hay_filtros %}<span data-i18n="cat.contador_filtrado" data-i18n-args='{{ {"n": filas | length, "m": total} | tojson }}'>{{ filas | length }} de {{ total }} entrevistas</span>{% else %}<span data-i18n="cat.contador" data-i18n-args='{{ {"m": total} | tojson }}'>{{ total }} entrevistas</span>{% endif %}
   </p>
 </header>
 
-<form class="filtros" action="/catalogo" method="get" role="search" aria-label="Filtrar entrevistas">
+<form class="filtros" action="/catalogo" method="get" role="search" aria-label="Filtrar entrevistas" data-i18n-attr="aria-label:cat.filtrar_aria">
   <div class="campo">
-    <label for="f-persona">Persona</label>
+    <label for="f-persona" data-i18n="cat.persona">Persona</label>
     <input id="f-persona" name="persona" type="search" value="{{ persona }}" autocomplete="off">
   </div>
   {% if temas %}
   <div class="campo">
-    <label for="f-tema">Tema</label>
+    <label for="f-tema" data-i18n="cat.tema">Tema</label>
     <select id="f-tema" name="tema">
-      <option value="">Todos</option>
+      <option value="" data-i18n="cat.todos">Todos</option>
       {% for t in temas %}<option value="{{ t }}" {% if t == tema %}selected{% endif %}>{{ t }}</option>{% endfor %}
     </select>
   </div>
   {% endif %}
   {% if lugares %}
   <div class="campo">
-    <label for="f-lugar">Lugar</label>
+    <label for="f-lugar" data-i18n="cat.lugar">Lugar</label>
     <select id="f-lugar" name="lugar">
-      <option value="">Todos</option>
+      <option value="" data-i18n="cat.todos">Todos</option>
       {% for l in lugares %}<option value="{{ l }}" {% if l == lugar %}selected{% endif %}>{{ l }}</option>{% endfor %}
     </select>
   </div>
   {% endif %}
-  <button type="submit">Filtrar</button>
-  {% if hay_filtros %}<a class="enlace-quitar" href="/catalogo">Quitar filtros</a>{% endif %}
+  <button type="submit" data-i18n="cat.filtrar">Filtrar</button>
+  {% if hay_filtros %}<a class="enlace-quitar" href="/catalogo" data-i18n="cat.quitar">Quitar filtros</a>{% endif %}
 </form>
 
 {% if filas %}
@@ -52,24 +53,24 @@
       {% if e.temas %}<p class="ficha-temas">{{ e.temas | join(', ') }}</p>{% endif %}
       <p class="ficha-estado">
         {% if f.n_cortes %}
-          {{ f.n_cortes }} {{ 'corte' if f.n_cortes == 1 else 'cortes' }} en la búsqueda de demostración
+          <span data-i18n="cat.cortes" data-i18n-args='{{ {"n": f.n_cortes} | tojson }}'>{{ f.n_cortes }} {{ 'corte' if f.n_cortes == 1 else 'cortes' }} en la búsqueda de demostración</span>
         {% else %}
-          Sin cortes en la búsqueda de demostración
+          <span data-i18n="cat.sin_cortes">Sin cortes en la búsqueda de demostración</span>
         {% endif %}
         {% if not f.video.disponible %}
-          <span class="etiqueta etiqueta-aviso">Vídeo no disponible</span>
+          <span class="etiqueta etiqueta-aviso" data-i18n="cat.sin_video">Vídeo no disponible</span>
         {% endif %}
       </p>
     </div>
-    <a class="ficha-abrir" href="/entrevista/{{ e.interview_id }}">Abrir entrevista</a>
+    <a class="ficha-abrir" href="/entrevista/{{ e.interview_id }}" data-i18n="cat.abrir">Abrir entrevista</a>
   </li>
   {% endfor %}
 </ul>
 {% else %}
 <div class="vacio" role="status">
-  <h2>Ninguna entrevista coincide con estos filtros</h2>
-  <p>Prueba con otro nombre o quita los filtros para ver las {{ total }} entrevistas.</p>
-  <p><a class="boton-secundario" href="/catalogo">Quitar filtros</a></p>
+  <h2 data-i18n="cat.vacio_titulo">Ninguna entrevista coincide con estos filtros</h2>
+  <p data-i18n="cat.vacio_texto" data-i18n-args='{{ {"m": total} | tojson }}'>Prueba con otro nombre o quita los filtros para ver las {{ total }} entrevistas.</p>
+  <p><a class="boton-secundario" href="/catalogo" data-i18n="cat.quitar">Quitar filtros</a></p>
 </div>
 {% endif %}
 {% endblock %}

@@ -3,11 +3,11 @@
 
 {% block contenido %}
 <div class="vacio" role="alert">
-  <h1>{{ mensaje }}</h1>
-  <p>Código {{ codigo }}.</p>
+  <h1{% if mensaje_clave %} data-i18n="{{ mensaje_clave }}" data-i18n-args='{{ mensaje_args | tojson }}'{% endif %}>{{ mensaje }}</h1>
+  <p data-i18n="err.codigo" data-i18n-args='{{ {"n": codigo} | tojson }}'>Código {{ codigo }}.</p>
   <p>
-    <a class="boton-secundario" href="/catalogo">Ver las entrevistas</a>
-    <a class="boton-secundario" href="/">Ir al inicio</a>
+    <a class="boton-secundario" href="/catalogo" data-i18n="err.ver_entrevistas">Ver las entrevistas</a>
+    <a class="boton-secundario" href="/" data-i18n="err.inicio">Ir al inicio</a>
   </p>
 </div>
 {% endblock %}

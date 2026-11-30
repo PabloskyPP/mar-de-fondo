@@ -46,7 +46,7 @@ def test_resultados_muestra_los_32_cortes_con_sus_datos(cliente):
 
 def test_cada_corte_abre_la_entrevista_en_su_segundo_y_vuelve(cliente):
     html = cliente.get("/resultados?q=prueba").text
-    enlaces = re.findall(r'<a class="boton" href="([^"]+)">Ver corte', html)
+    enlaces = re.findall(r'<a class="boton" href="([^"]+)"[^>]*>Ver corte', html)
     assert len(enlaces) == 32
     api = {c["clip_id"]: c for c in cliente.get("/api/busqueda").json()["cortes"]}
     for href in enlaces:
@@ -59,7 +59,7 @@ def test_cada_corte_abre_la_entrevista_en_su_segundo_y_vuelve(cliente):
         assert f'data-inicio="{clip["inicio"]}"' in pagina.text
         assert f'data-fin="{clip["fin"]}"' in pagina.text
         # el enlace de vuelta conserva la consulta y el ancla del corte
-        volver = unescape(re.search(r'<a href="([^"]+)">‹ Volver a resultados', pagina.text).group(1))
+        volver = unescape(re.search(r'<a href="([^"]+)"[^>]*>‹ Volver a resultados', pagina.text).group(1))
         assert volver == f"/resultados?q=prueba#corte-{clip['clip_id']}"
         assert f'id="corte-{clip["clip_id"]}"' in html
 
@@ -67,7 +67,7 @@ def test_cada_corte_abre_la_entrevista_en_su_segundo_y_vuelve(cliente):
 def test_volver_no_admite_redirecciones_externas(cliente):
     for malo in ("//evil.com", "https://evil.com", "/otra", "javascript:alert(1)", "/\\evil"):
         html = cliente.get("/entrevista/Carmen_Vileda_Rey", params={"volver": malo}).text
-        assert '<a href="/resultados">‹ Volver a resultados' in html, malo
+        assert re.search(r'<a href="/resultados"[^>]*>‹ Volver a resultados', html), malo
 
 
 def test_entrevista_distingue_corte_y_completa(cliente):
