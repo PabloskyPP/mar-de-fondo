@@ -80,6 +80,20 @@ class Ajustes(BaseSettings):
     demo_consulta: str = ""
     demo_fecha: str = ""
 
+    # --- Subidas (vídeo -> transcripción -> capítulos) ------------------------
+    # Nada de lo que genera una subida se escribe en datos/demo.
+    subidas_dir: Path = Path("datos/subidas")
+    # Frase larga con la que se cifran las claves guardadas.
+    secreto: str = ""
+    modelo_segmentacion: str = "anthropic/claude-sonnet-5.5"
+    elevenlabs_url: str = "https://api.elevenlabs.io/v1/speech-to-text"
+    openrouter_url: str = "https://eu.openrouter.ai/api/v1"
+    max_subida_bytes: int = 2 * 1024**3
+    min_libre_bytes: int = 5 * 1024**3
+    # Lanza el procesado al terminar la subida. "scribe" o "falso" (demo local).
+    cola_automatica: bool = True
+    transcriptor: str = "scribe"
+
     def _absoluta(self, ruta: Path) -> Path:
         ruta = ruta.expanduser()
         return ruta if ruta.is_absolute() else RAIZ / ruta
@@ -99,6 +113,10 @@ class Ajustes(BaseSettings):
         if self.transcripciones_dir is not None:
             return self._absoluta(self.transcripciones_dir)
         return self.datos_ruta / "transcripciones"
+
+    @property
+    def subidas_ruta(self) -> Path:
+        return self._absoluta(self.subidas_dir)
 
     @property
     def videos_ruta(self) -> Path | None:
