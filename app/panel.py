@@ -314,13 +314,14 @@ def crear_router(ajustes: Ajustes) -> APIRouter:
         u = usuario_de(request)
         if not u:
             return a_entrar()
-        if await run_in_threadpool(trozos.estado, ajustes, token, u.id) is None:
+        meta = await run_in_threadpool(trozos.estado, ajustes, token, u.id)
+        if meta is None:
             return fallo("No existe esa subida", 404)
         try:
             declarado = int(request.headers.get("content-length", "0"))
         except ValueError:
             declarado = 0
-        if declarado > ajustes.trozo_bytes:
+        if declarado > meta.get("trozo", ajustes.trozo_bytes):
             return fallo("El trozo es demasiado grande")
         bucle = asyncio.get_running_loop()
         flujo = request.stream().__aiter__()
@@ -359,10 +360,14 @@ def crear_router(ajustes: Ajustes) -> APIRouter:
             parcial = await run_in_threadpool(trozos.terminar, ajustes, token, u.id)
         except ValueError as e:
             return fallo(str(e))
-        subida, error = await terminar_desde_parcial(
-            request, u, parcial, meta["interview_id"], meta["persona"], meta["idioma"], meta["ext"])
-        # Con o sin error, la carpeta del token ya no sirve: se pide empezar de nuevo.
-        await run_in_threadpool(trozos.cancelar, ajustes, token, u.id)
+        except KeyError:
+            return fallo("No existe esa subida", 404)
+        try:
+            subida, error = await terminar_desde_parcial(
+                request, u, parcial, meta["interview_id"], meta["persona"], meta["idioma"], meta["ext"])
+        finally:
+            # El token ya no existe (terminar lo cerró): si algo falla, hay que empezar de nuevo.
+            parcial.unlink(missing_ok=True)
         if error:
             return fallo(error)
         return JSONResponse({"id": subida.id, "interview_id": subida.interview_id})

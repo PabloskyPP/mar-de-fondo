@@ -254,3 +254,22 @@ def test_envios_simultaneos_del_mismo_trozo(c):
     assert errores == []
     assert (_raiz(c) / ".trozos" / token / "video.parcial").read_bytes() == origen
     assert trozos.estado(ajustes, token, 1)["recibidos"] == len(origen)
+
+
+def test_tras_terminar_el_token_ya_no_toca_el_video(c, video_corto):
+    datos = video_corto.read_bytes()
+    token = _subir_todo(c, datos)
+    assert c.post(f"/panel/subidas/{token}/terminar").status_code == 200
+    # PUT tardío o repetido del mismo trozo: el token ya no existe y el vídeo queda intacto.
+    assert c.put(f"/panel/subidas/{token}/trozos/0", content=b"x" * 10).status_code == 404
+    with pytest.raises(KeyError):
+        trozos.anadir_trozo(c.app.state.ajustes, token, 1, 0, b"x")
+    assert (_raiz(c) / "Maria_Prueba.mp4").read_bytes() == datos
+    assert c.post(f"/panel/subidas/{token}/terminar").status_code == 404
+    assert [p.name for p in _raiz(c).glob("*.parcial")] == []
+
+
+def test_terminar_fallido_no_deja_ficheros(c):
+    token = _subir_todo(c, b"%PDF-1.4 " + b"x" * 9000)
+    assert c.post(f"/panel/subidas/{token}/terminar").status_code == 400
+    assert [p.name for p in _raiz(c).glob("*")] == [".trozos"] and _carpetas(c) == []

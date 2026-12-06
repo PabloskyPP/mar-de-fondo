@@ -136,14 +136,25 @@ def _anadir(ajustes: Ajustes, token: str, usuario_id: int, n: int,
 
 
 def terminar(ajustes: Ajustes, token: str, usuario_id: int) -> Path:
-    """Ruta de ``video.parcial`` si está completo; quien llama borra la carpeta con ``cancelar``."""
+    """Cierra la subida y devuelve la ruta del vídeo completo, que ya es de quien llama.
+
+    Bajo el cerrojo del token, el fichero sale de la carpeta del token (a ``videos/<token>.parcial``)
+    y la carpeta se borra: un PUT tardío o repetido ya no encuentra el token (KeyError) y no puede
+    tocar el vídeo, que luego se enlaza al destino. Quien llama borra el fichero devuelto.
+    """
     with _cerrojo_de(token):
         meta = estado(ajustes, token, usuario_id)
-    if meta is None:
-        raise KeyError(token)
-    if meta["recibidos"] != meta["tamano"]:
-        raise ValueError("La subida está incompleta")
-    return _carpeta(ajustes, token) / "video.parcial"
+        if meta is None:
+            raise KeyError(token)
+        if meta["recibidos"] != meta["tamano"]:
+            raise ValueError("La subida está incompleta")
+        carpeta = _carpeta(ajustes, token)
+        fuera = carpeta.parent.parent / f"{token}.parcial"
+        os.replace(carpeta / "video.parcial", fuera)
+        shutil.rmtree(carpeta, ignore_errors=True)
+    with _cerrojo:
+        _cerrojos.pop(token, None)
+    return fuera
 
 
 def cancelar(ajustes: Ajustes, token: str, usuario_id: int) -> None:
