@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block titulo %}Panel{% endblock %}
+
+{% block contenido %}
+<h1>Panel</h1>
+{% include "_panel_cabecera.html" %}
+
+{% if error %}<p class="aviso-datos panel-error" role="alert">{{ error }}</p>{% endif %}
+
+{% if not usuario.tiene_claves %}
+<p class="aviso-datos">Antes de subir un vídeo, <a href="/panel/claves">guarda tus claves de ElevenLabs y OpenRouter</a>.</p>
+{% endif %}
+
+<section class="bloque">
+  <h2>Subir una entrevista</h2>
+  <form method="post" action="/panel/subir" enctype="multipart/form-data" class="filtros">
+    <div class="campo">
+      <label for="video">Vídeo (MP4, MOV o MKV)</label>
+      <input id="video" name="video" type="file" accept=".mp4,.mov,.mkv,video/*" required>
+    </div>
+    <div class="campo campo-ancho">
+      <label for="persona">Persona entrevistada</label>
+      <input id="persona" name="persona" type="text" value="{{ persona }}" required>
+    </div>
+    <div class="campo">
+      <label for="idioma">Idioma de la entrevista</label>
+      <select id="idioma" name="idioma">
+        <option value="gl" {% if idioma == 'gl' %}selected{% endif %}>Gallego</option>
+        <option value="es" {% if idioma == 'es' %}selected{% endif %}>Castellano</option>
+      </select>
+    </div>
+    <button class="boton" type="submit">Subir</button>
+  </form>
+</section>
+
+<section class="bloque">
+  <h2>Mis subidas</h2>
+  <div class="tabla-envoltura">
+    <table>
+      <thead>
+        <tr><th>Persona</th><th>Estado</th><th>Error</th><th>Última actualización</th></tr>
+      </thead>
+      <tbody id="tabla-subidas">
+        {% for s in subidas %}
+        <tr>
+          <td>{% if s.estado == 'categorizado' %}<a href="/entrevista/{{ s.interview_id }}">{{ s.persona }}</a>{% else %}{{ s.persona }}{% endif %}</td>
+          <td>{{ textos_estado.get(s.estado, s.estado) }}</td>
+          <td>{{ s.error or "" }}</td>
+          <td>{{ s.actualizado | replace("T", " ") | replace("Z", "") }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p id="sin-subidas" class="contador" {% if subidas %}hidden{% endif %}>Todavía no has subido ninguna entrevista.</p>
+</section>
+{% endblock %}
+
+{% block scripts %}<script src="/static/js/panel.js"></script>{% endblock %}

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -46,6 +47,7 @@ def hacer_cliente(buscador=None, **kw) -> TestClient:
     """Cliente de pruebas. El buscador real queda desactivado (no debe descargar el modelo);
     se puede inyectar uno con un codificador simulado."""
     kw.setdefault("buscador", "off")
+    kw.setdefault("cola_automatica", False)
     ajustes = Ajustes(_env_file=None, **kw)
     return TestClient(crear_app(ajustes, buscador=buscador))
 
@@ -62,3 +64,55 @@ def cliente_sin_videos(tmp_path: Path):
     vacia.mkdir()
     with hacer_cliente(videos_dir=vacia) as c:
         yield c
+
+
+requiere_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="sin ffmpeg")
+
+EMAIL = "agus@example.org"
+CONTRASENA = "contrasena-larga"
+
+
+def _generar_video(destino: Path, con_audio: bool) -> Path:
+    cmd = ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=black:s=160x120:d=3"]
+    if con_audio:
+        cmd += ["-f", "lavfi", "-i", "sine=frequency=440:duration=3"]
+    cmd += ["-shortest", str(destino)]
+    subprocess.run(cmd, check=True)
+    return destino
+
+
+@pytest.fixture
+def video_corto(tmp_path: Path) -> Path:
+    """3 s de vídeo negro con un tono."""
+    if shutil.which("ffmpeg") is None:
+        pytest.skip("sin ffmpeg")
+    return _generar_video(tmp_path / "corto.mp4", con_audio=True)
+
+
+@pytest.fixture
+def video_mudo(tmp_path: Path) -> Path:
+    if shutil.which("ffmpeg") is None:
+        pytest.skip("sin ffmpeg")
+    return _generar_video(tmp_path / "mudo.mp4", con_audio=False)
+
+
+def cliente_con_cuenta(tmp_path: Path, **kw) -> TestClient:
+    """Cliente con el panel activo y la cuenta de prueba creada. Úsalo con ``with``."""
+    kw.setdefault("subidas_dir", tmp_path / "subidas")
+    kw.setdefault("secreto", "s")
+    kw.setdefault("min_libre_bytes", 0)
+    c = hacer_cliente(**kw)
+    c.app.state.almacen.crear_usuario(EMAIL, CONTRASENA)
+    return c
+
+
+@pytest.fixture
+def cliente_panel(tmp_path: Path):
+    with cliente_con_cuenta(tmp_path) as c:
+        yield c
+
+
+def entrar(cliente: TestClient) -> None:
+    r = cliente.post("/panel/entrar", data={"email": EMAIL, "contrasena": CONTRASENA},
+                     follow_redirects=False)
+    assert r.status_code == 303, r.text

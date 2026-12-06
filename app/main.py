@@ -22,10 +22,13 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.concurrency import run_in_threadpool
 from fastapi.templating import Jinja2Templates
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.middleware.sessions import SessionMiddleware
 
 from .busqueda import TIPOS, Buscador, Corpus, ErrorBusqueda
 from .catalogo import Catalogo, Entrevista, cargar_catalogo
 from .config import Ajustes, obtener_ajustes
+from .panel import crear_router
+from .subidas import Almacen
 from .reproduccion import Plan, construir_plan
 from .resultados import (
     Busqueda,
@@ -284,7 +287,14 @@ def crear_app(ajustes: Ajustes | None = None, buscador: Buscador | None = None) 
                   openapi_url="/api/openapi.json", lifespan=lifespan)
     app.mount("/static", StaticFiles(directory=DIRECTORIO_APP / "static"), name="static")
 
+    if ajustes.secreto:
+        app.add_middleware(SessionMiddleware, secret_key=ajustes.secreto, session_cookie="mdf_sesion",
+                           https_only=False, same_site="lax")
+    app.state.almacen = Almacen(ajustes.subidas_ruta / "subidas.db", ajustes.secreto)
+    app.state.cola = None  # la cola real la pone la tarea 5
+
     plantillas = Jinja2Templates(directory=str(DIRECTORIO_APP / "templates"))
+    app.state.plantillas = plantillas
     env = plantillas.env
     env.filters["tiempo"] = formatear_tiempo
     env.filters["duracion"] = formatear_duracion
@@ -560,6 +570,8 @@ def crear_app(ajustes: Ajustes | None = None, buscador: Buscador | None = None) 
             "seccion": "", "codigo": exc.status_code, "mensaje": mensaje,
             "mensaje_clave": clave, "mensaje_args": args,
         }, status=exc.status_code)
+
+    app.include_router(crear_router(ajustes))
 
     return app
 

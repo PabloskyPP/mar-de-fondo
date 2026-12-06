@@ -1,0 +1,10 @@
+<div class="barra-lista">
+  <p class="contador">Sesión de {{ usuario.email }}</p>
+  <div class="panel-acciones">
+    <a class="boton-secundario" href="/panel">Mis subidas</a>
+    <a class="boton-secundario" href="/panel/claves">Mis claves</a>
+    <form method="post" action="/panel/salir" class="panel-en-linea">
+      <button class="boton-secundario" type="submit">Salir</button>
+    </form>
+  </div>
+</div>

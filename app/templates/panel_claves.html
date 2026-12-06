@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block titulo %}Mis claves{% endblock %}
+
+{% block contenido %}
+<h1>Mis claves</h1>
+{% include "_panel_cabecera.html" %}
+
+{% if aviso %}<p class="aviso-vivo" role="status">{{ aviso }}</p>{% endif %}
+
+<p class="contador">Las claves se guardan cifradas y nunca se vuelven a mostrar enteras. Déjalas en blanco para no cambiarlas.</p>
+<form method="post" action="/panel/claves" class="panel-formulario">
+  <div class="campo">
+    <label for="elevenlabs">Clave de ElevenLabs{% if mascaras[0] %} (guardada: {{ mascaras[0] }}){% endif %}</label>
+    <input id="elevenlabs" name="elevenlabs" type="password" autocomplete="off" placeholder="{{ mascaras[0] or 'Pega aquí tu clave' }}">
+  </div>
+  <div class="campo">
+    <label for="openrouter">Clave de OpenRouter{% if mascaras[1] %} (guardada: {{ mascaras[1] }}){% endif %}</label>
+    <input id="openrouter" name="openrouter" type="password" autocomplete="off" placeholder="{{ mascaras[1] or 'Pega aquí tu clave' }}">
+  </div>
+  <button class="boton" type="submit">Guardar</button>
+</form>
+{% endblock %}
