@@ -1,4 +1,4 @@
-"""Cola de proceso: audio, transcripción y (tarea 6) capítulos. Un hilo, una subida cada vez."""
+"""Cola de proceso: audio, transcripción, capítulos y vectores de búsqueda. Un hilo, una subida cada vez."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from typing import Callable
 from ..config import Ajustes
 from ..jsonatomico import escribir_json, leer_json_valido
 from ..subidas import Almacen, Subida
+from .. import vectores
 from . import salida
 from .audio import ErrorProceso, extraer_audio
 from .categorizar import frases_desde_scribe
@@ -22,12 +23,17 @@ Segmentador = Callable[[dict, Subida, str], tuple[list[dict], list[dict]]]
 
 class Cola:
     def __init__(self, ajustes: Ajustes, almacen: Almacen, transcriptor: Transcriptor,
-                 segmentador: Segmentador | None, al_terminar: Callable[[], None]):
+                 segmentador: Segmentador | None, al_terminar: Callable[[], None],
+                 al_indexar: Callable[[], None] | None = None, enviar_vectores: Callable | None = None):
         self.ajustes = ajustes
         self.almacen = almacen
         self.transcriptor = transcriptor
         self.segmentador = segmentador
         self.al_terminar = al_terminar
+        # Avisa al buscador de que el índice de las subidas ha cambiado.
+        self.al_indexar = al_indexar
+        # Sustituye a httpx.post al pedir los vectores (pruebas, demo sin coste).
+        self.enviar_vectores = enviar_vectores
         self._despertar = threading.Event()
         self._parar = threading.Event()
         self._hilo: threading.Thread | None = None
@@ -92,8 +98,26 @@ class Cola:
             raise ErrorProceso("Falta la clave de OpenRouter")
         temas, historias = self.segmentador(transcripcion, subida, clave_openrouter)
         self.almacen.guardar_capitulos(subida.id, temas, historias)
+        self._indexar(subida, temas, historias, clave_openrouter)
         self.almacen.cambiar_estado(subida.id, "categorizado")
         self._terminar()
+
+    def _indexar(self, subida: Subida, temas: list[dict], historias: list[dict], clave: str) -> None:
+        """Vectores de los capítulos (se pagan una vez) e índice de búsqueda de las subidas."""
+        if self.almacen.n_vectores(subida.id) == 0:
+            matriz = vectores.pedir_vectores(
+                [vectores.texto_tema(t) for t in temas] + [vectores.texto_historia(h) for h in historias],
+                clave, self.ajustes, enviar=self.enviar_vectores)
+            ids = [(t["id"], "tema") for t in temas] + [(h["id"], "historia") for h in historias]
+            self.almacen.guardar_vectores(
+                subida.id, [(i, tipo, matriz[n].tobytes()) for n, (i, tipo) in enumerate(ids)],
+                self.ajustes.modelo_embeddings)
+        vectores.reconstruir_indice(self.ajustes, self.almacen)
+        if self.al_indexar:
+            try:
+                self.al_indexar()
+            except Exception:
+                log.exception("No se pudo recargar el índice de búsqueda")
 
     def procesar_pendientes(self) -> None:
         for subida in self.almacen.pendientes():

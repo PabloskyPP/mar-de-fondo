@@ -109,6 +109,13 @@ CREATE TABLE IF NOT EXISTS historias (
     resumen TEXT NOT NULL,
     datos TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS vectores (
+    id TEXT PRIMARY KEY,
+    subida_id INTEGER NOT NULL REFERENCES subidas(id),
+    tipo TEXT NOT NULL CHECK (tipo IN ('tema', 'historia')),
+    modelo TEXT NOT NULL,
+    vector BLOB NOT NULL
+);
 """
 
 _COLUMNAS_SUBIDA = "id, usuario_id, interview_id, persona, idioma, video, estado, error, creado, actualizado"
@@ -264,7 +271,7 @@ class Almacen:
 
     def borrar_subida(self, subida_id: int) -> None:
         with closing(self._conexion()) as con, con:
-            for tabla in ("frases", "transcripciones", "capitulos", "historias"):
+            for tabla in ("frases", "transcripciones", "capitulos", "historias", "vectores"):
                 con.execute(f"DELETE FROM {tabla} WHERE subida_id = ?", (subida_id,))
             con.execute("DELETE FROM subidas WHERE id = ?", (subida_id,))
 
@@ -326,3 +333,23 @@ class Almacen:
                 "WHERE subida_id = ? ORDER BY inicio", (subida_id,)
             ).fetchall()
         return [dict(zip(("id", "titulo", "resumen", "inicio", "fin", "texto"), f)) for f in filas]
+
+    def guardar_vectores(self, subida_id: int, filas: list[tuple[str, str, bytes]], modelo: str) -> None:
+        """Sustituye los vectores de la subida. ``filas``: (id, tipo, 1024 float32 en bytes)."""
+        with closing(self._conexion()) as con, con:
+            con.execute("DELETE FROM vectores WHERE subida_id = ?", (subida_id,))
+            con.executemany(
+                "INSERT INTO vectores (id, subida_id, tipo, modelo, vector) VALUES (?, ?, ?, ?, ?)",
+                [(i, subida_id, tipo, modelo, v) for i, tipo, v in filas],
+            )
+
+    def n_vectores(self, subida_id: int) -> int:
+        with closing(self._conexion()) as con:
+            return con.execute(
+                "SELECT COUNT(*) FROM vectores WHERE subida_id = ?", (subida_id,)).fetchone()[0]
+
+    def vectores(self) -> list[tuple[str, str, bytes]]:
+        """(id, tipo, vector) de todas las subidas, ordenados por subida e id."""
+        with closing(self._conexion()) as con:
+            return [(i, t, bytes(v)) for i, t, v in con.execute(
+                "SELECT id, tipo, vector FROM vectores ORDER BY subida_id, id").fetchall()]

@@ -13,7 +13,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
-import httpx
 import jsonschema
 
 from ..config import Ajustes
@@ -21,6 +20,7 @@ from ..jsonatomico import escribir_json, leer_json_valido
 from ..subidas import Subida
 from . import salida
 from .audio import ErrorProceso
+from .openrouter import NO_DISPONIBLE, post_openrouter  # noqa: F401  (NO_DISPONIBLE se reexporta)
 
 log = logging.getLogger("mardefondo.categorizar")
 
@@ -28,7 +28,6 @@ PROMPTS = Path(__file__).resolve().parent / "prompts"
 PROMPT_VERSION = "segmentacion-api-v1-gl"
 PROCESSOR_VERSION = "panel-1.0"
 
-NO_DISPONIBLE = "OpenRouter no está disponible ahora; inténtalo más tarde"
 
 # Mensajes de chat -> texto de la respuesta (JSON).
 Llamada = Callable[[list[dict]], str]
@@ -260,34 +259,14 @@ def resolver(anotacion: dict, frases: list[dict], interview_id: str, persona: st
 
 def llamar_openrouter(url: str, modelo: str, clave: str, esquema: dict) -> Llamada:
     def llamar(mensajes: list[dict]) -> str:
-        try:
-            r = httpx.post(
-                url.rstrip("/") + "/chat/completions",
-                headers={"Authorization": f"Bearer {clave}"},
-                json={
-                    "model": modelo,
-                    "max_tokens": 32000,
-                    "messages": mensajes,
-                    "response_format": {"type": "json_schema", "json_schema": {
-                        "name": "anotaciones", "strict": True, "schema": esquema}},
-                    "provider": {"data_collection": "deny", "zdr": True},
-                },
-                timeout=600,
-            )
-        except httpx.HTTPError as exc:
-            log.warning("No se pudo conectar con OpenRouter: %r", exc)
-            raise ErrorProceso(NO_DISPONIBLE) from exc
-        if r.status_code == 401:
-            raise ErrorProceso("La clave de OpenRouter no es válida")
-        if r.status_code == 402:
-            raise ErrorProceso("La cuenta de OpenRouter no tiene saldo")
-        if r.status_code != 200:
-            log.warning("OpenRouter respondió %s: %s", r.status_code, r.text[:200])
-            if r.status_code == 429:
-                raise ErrorProceso("OpenRouter: demasiadas peticiones o sin cuota; espera un rato")
-            if 400 <= r.status_code < 500:
-                raise ErrorProceso("OpenRouter rechazó la petición; avisa al equipo técnico")
-            raise ErrorProceso(NO_DISPONIBLE)
+        r = post_openrouter(url.rstrip("/") + "/chat/completions", clave, {
+            "model": modelo,
+            "max_tokens": 32000,
+            "messages": mensajes,
+            "response_format": {"type": "json_schema", "json_schema": {
+                "name": "anotaciones", "strict": True, "schema": esquema}},
+            "provider": {"data_collection": "deny", "zdr": True},
+        }, timeout=600)
         try:
             eleccion = r.json()["choices"][0]
             if eleccion.get("finish_reason") == "length":

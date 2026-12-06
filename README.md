@@ -39,8 +39,8 @@ http://127.0.0.1:8000/api/videos debe mostrar las seis entrevistas con "disponib
 ```bash
 python -m venv .venv
 source .venv/bin/activate            # Windows: .venv\Scripts\activate
-pip install -e ".[dev]"              # portal + pruebas (sin buscador en directo).
-pip install -e ".[busqueda]"         # añade el buscador en directo (PyTorch, FAISS…; varios GB). En principio el propio programa instala esto en su debida 
+pip install -e ".[dev]"              # portal + pruebas (incluye FAISS y numpy; las consultas se vectorizan por OpenRouter).
+pip install -e ".[busqueda]"         # solo con MDF_EMBEDDINGS=local: BGE-M3 en esta máquina (PyTorch; varios GB). En principio el propio programa instala esto en su debida 
                                      # carpeta gracias a la ruta del intérprete. En caso contrario, .\.venv\Scripts\python.exe -m pip install -e ".[dev,busqueda]"
 cp .env.example .env                 # y edita MDF_VIDEOS_DIR
 
@@ -191,9 +191,34 @@ el índice (`moov`) al principio empiezan antes; se consigue con
 
 ## Buscador en directo
 
-Para activarlo: `pip install -e ".[busqueda]"` y reiniciar uvicorn. La **primera consulta
-descarga BAAI/bge-m3 (~2 GB, una sola vez) y tarda en cargarlo**; las siguientes son rápidas.
+Por defecto (`MDF_EMBEDDINGS=openrouter`) las consultas se vectorizan con `baai/bge-m3` por la API
+de OpenRouter: no hay que cargar el modelo (2,5-3 GB) en el servidor, pero hace falta
+`MDF_OPENROUTER_CLAVE` en `.env` (la clave del servidor; el buscador es público, así que no es la
+de cada usuario; nunca en git ni en logs). **Ojo con la privacidad:** `baai/bge-m3` no se sirve por la
+ruta UE de OpenRouter, así que los textos de las consultas y de los capítulos subidos salen de la UE
+(decisión de Agus del 06/12). La segmentación en capítulos sigue por la ruta UE.
+
+Con `MDF_EMBEDDINGS=local` se usa el modelo en esta máquina: `pip install -e ".[busqueda]"`, reiniciar
+uvicorn, y la **primera consulta descarga BAAI/bge-m3 (~2 GB, una sola vez) y tarda en cargarlo**.
 Para que cargue al arrancar: `MDF_BUSCADOR_PRECARGA=true`. Estado: `/api/buscador`.
+
+**Índice de la demo e índice de las subidas.** El índice de la demo (`datos/demo/indice`) no cambia
+y se sigue verificando con SHA-256. Cada entrevista subida añade sus vectores a la base de datos
+(`vectores`) y se reconstruye `datos/subidas/indice/` (`temas.faiss`, `historias.faiss` y sus
+mapas). El buscador consulta los dos índices y junta los candidatos por puntuación; si el de las
+subidas falta, está vacío o no cuadra con sus documentos, busca solo en la demo (con un aviso en el log).
+
+**Comprobarlo con la clave real** (la hace Agus al desplegar). 1) Con `MDF_OPENROUTER_CLAVE` puesta y
+`MDF_EMBEDDINGS=openrouter`, arranca el portal y lanza la consulta de `datos/demo/busqueda_referencia.json`:
+
+```bash
+curl -s --get --data-urlencode "q=Que lembran as mulleres das palilladas e das xuntanzas pola noite?" \
+  http://127.0.0.1:8000/api/buscar | python -m json.tool | head -40
+```
+
+2) Compara los primeros resultados con los de la demo (`candidatos` de `busqueda_referencia.json`: el
+primer tema es `Carmen_Vileda_Rey_seg06`). Deben coincidir los primeros y las puntuaciones deben ser
+casi iguales (el modelo es el mismo; pequeñas diferencias de coma flotante). Si no salen, mira el log.
 
 **Qué hace una consulta** (adaptación fiel del cuaderno `08_recuperacion_audiovisual`):
 
@@ -304,12 +329,16 @@ Para probarlo en local sin gastar créditos: `MDF_TRANSCRIPTOR=falso` (devuelve 
 salen de la anotación de ejemplo `tests/datos/segmentacion/Pilar_Barrientos_Conde_02_2.json`, sin llamar a OpenRouter.
 Con la transcripción en disco, un modelo de OpenRouter (UE, sin retención de datos;
 `MDF_MODELO_SEGMENTACION`) divide la entrevista en capítulos e historias en gallego.
+Después se vectorizan los capítulos e historias con BGE-M3 (`baai/bge-m3` por OpenRouter, **fuera de
+la UE**: decisión de Agus del 06/12; `MDF_URL_EMBEDDINGS`, `MDF_MODELO_EMBEDDINGS`), con la clave de
+OpenRouter del usuario, y se reconstruye el índice FAISS de las subidas (se paga una sola vez por
+entrevista). Con `MDF_TRANSCRIPTOR=falso` los vectores son falsos y deterministas (derivados del hash del texto).
 
 ## Subir entrevistas
 
 Desde `/panel` se sube un vídeo de una entrevista; el portal extrae el audio, lo transcribe
-y lo divide en capítulos e historias. **Las entrevistas subidas no entran en el buscador**
-(solo el catálogo y la pantalla de entrevista).
+y lo divide en capítulos e historias, que se vectorizan e indexan: **las entrevistas subidas
+también salen en el buscador** (junto a las de la demo, que no cambia).
 
 ### Requisitos
 

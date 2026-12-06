@@ -207,7 +207,7 @@ def test_faltan_archivos_del_indice(tmp_path, vectores):
 
 
 def test_sin_dependencias_se_explica_como_instalarlas(monkeypatch):
-    aj = _ajustes()
+    aj = _ajustes(embeddings="local")
     real = bq.importlib.util.find_spec
     monkeypatch.setattr(bq.importlib.util, "find_spec", lambda n, *a: None if n == "sentence_transformers" else real(n, *a))
     motivo = bq.Buscador(aj, bq.Corpus.cargar(aj)).motivo_no_disponible()
@@ -316,3 +316,105 @@ def test_api_del_buscador(cliente_vivo, cliente):
     # sin buscador disponible
     assert cliente.get("/api/buscar?q=hola").status_code == 503
     assert cliente.get("/api/buscador").json()["disponible"] is False
+
+
+# ---------------------------------------------------------------- índice de las subidas
+
+def _subida_con_indice(tmp_path, vectores_dict=None):
+    """Una entrevista subida («Nuria_Nueva») con un tema y una historia, indexada en tmp_path/subidas."""
+    from app import vectores as vz
+    from app.jsonatomico import escribir_json
+    from app.subidas import Almacen
+
+    aj = _ajustes(subidas_dir=tmp_path / "subidas", secreto="s")
+    tema = {"id": "Nuria_Nueva_seg01", "record_type": "topic", "interview_id": "Nuria_Nueva",
+            "speaker": "Nuria Nueva", "title": "El faro", "summary": "Vivía junto al faro.",
+            "start": 10.0, "end": 40.0, "from_sentence": 1, "to_sentence": 3,
+            "transcript_text": "Vivíamos junto al faro.", "quality_flags": [], "story_ids": ["Nuria_Nueva_hist01"]}
+    historia = {"id": "Nuria_Nueva_hist01", "record_type": "story", "interview_id": "Nuria_Nueva",
+                "speaker": "Nuria Nueva", "title": "La luz del faro", "summary": "Una historia del faro.",
+                "sources": [{"start": 10.0, "end": 40.0, "from_sentence": 1, "to_sentence": 3,
+                             "transcript_text": "Vivíamos junto al faro."}],
+                "quality_flags": [], "related_topic_ids": ["Nuria_Nueva_seg01"]}
+    escribir_json(aj.subidas_ruta / "temas.json", [tema])
+    escribir_json(aj.subidas_ruta / "historias.json", [historia])
+    a = Almacen(aj.subidas_ruta / "subidas.db", "s")
+    u = a.crear_usuario("n@x.org", "contrasena-larga")
+    s = a.crear_subida(u.id, "Nuria_Nueva", "Nuria Nueva", "gl", "n.mp4")
+    v_tema = vz.texto_tema(tema), vz.texto_historia(historia)
+    vec = {t: codificador_para({})(t) for t in v_tema}
+    a.guardar_vectores(s.id, [(tema["id"], "tema", vec[v_tema[0]].tobytes()),
+                              (historia["id"], "historia", vec[v_tema[1]].tobytes())], "m")
+    vz.reconstruir_indice(aj, a)
+    return aj, v_tema
+
+
+def test_la_consulta_encuentra_el_tema_subido_mezclado_con_la_demo(tmp_path, vectores):
+    aj, (texto_tema, _) = _subida_con_indice(tmp_path)
+    b = bq.Buscador(aj, bq.Corpus.cargar(aj), codificador_para(vectores))
+    r = b.buscar(texto_tema)
+    ids = [c["id"] for c in r["candidatos"]["tema"]]
+    assert ids[0] == "Nuria_Nueva_seg01"                         # puntuación 1.0 la pone la primera
+    assert r["candidatos"]["tema"][0]["rank_en_su_indice"] == 1
+    assert len(ids) == 15 and any(i.startswith("Carmen") or "_seg" in i for i in ids[1:])
+    puntuaciones = [c["score_coseno"] for c in r["candidatos"]["tema"]]
+    assert puntuaciones == sorted(puntuaciones, reverse=True)
+    assert [c["rank_en_su_indice"] for c in r["candidatos"]["tema"]] == list(range(1, 16))
+    assert "Nuria_Nueva_seg01__clip01" in [c["clip_id"] for c in r["playlist"]]
+    clip = b.corpus.clip("Nuria_Nueva_seg01__clip01")
+    assert clip["start"] == 10.0 and clip["end"] == 40.0 and clip["interview_id"] == "Nuria_Nueva"
+    assert b.corpus.clip("Nuria_Nueva_hist01__clip01")["transcript_text"] == "Vivíamos junto al faro."
+
+
+def test_sin_indice_de_subidas_solo_busca_en_la_demo(tmp_path, vectores):
+    aj = _ajustes(subidas_dir=tmp_path / "vacia")
+    b = bq.Buscador(aj, bq.Corpus.cargar(aj), codificador_para(vectores))
+    r = b.buscar("como:Carmen_Vileda_Rey_hist02")
+    assert r["seleccion"][0]["id"] == "Carmen_Vileda_Rey_hist02"
+    assert not any(c["id"].startswith("Nuria") for c in r["candidatos"]["tema"])
+
+
+def test_mapa_de_subidas_con_id_desconocido_se_ignora_y_la_demo_sigue(tmp_path, vectores, caplog):
+    import logging
+    from app.jsonatomico import escribir_json
+    aj, (texto_tema, _) = _subida_con_indice(tmp_path)
+    mapa = aj.subidas_ruta / "indice" / "temas_mapa.json"
+    escribir_json(mapa, [{"faiss_row": 0, "id": "Desconocido_seg99"}])
+    b = bq.Buscador(aj, bq.Corpus.cargar(aj), codificador_para(vectores))
+    with caplog.at_level(logging.WARNING, logger="mardefondo.busqueda"):
+        r = b.buscar("como:Carmen_Vileda_Rey_hist02")
+    assert r["seleccion"][0]["id"] == "Carmen_Vileda_Rey_hist02"
+    assert not any(c["id"].startswith("Nuria") for c in r["candidatos"]["historia"])
+    assert "Desconocido_seg99" in caplog.text or "subidas" in caplog.text
+
+
+def test_recarga_el_indice_de_subidas_y_vacia_la_cache(tmp_path, vectores):
+    aj = _ajustes(subidas_dir=tmp_path / "subidas")
+    b = bq.Buscador(aj, bq.Corpus.cargar(aj), codificador_para(vectores))
+    aj2, (texto_tema, _) = _subida_con_indice(tmp_path / "otra")   # otra carpeta: aún no es la de b
+    antes = b.buscar(texto_tema)
+    assert not any(c["id"].startswith("Nuria") for c in antes["candidatos"]["tema"])
+    shutil.copytree(aj2.subidas_ruta, aj.subidas_ruta, dirs_exist_ok=True)
+    b.recargar_subidas()                                     # el aviso de la cola
+    assert len(b._cache) == 0
+    assert b.buscar(texto_tema)["candidatos"]["tema"][0]["id"] == "Nuria_Nueva_seg01"
+
+
+def test_recarga_sola_si_cambian_los_ficheros(tmp_path, vectores):
+    aj = _ajustes(subidas_dir=tmp_path / "subidas")
+    b = bq.Buscador(aj, bq.Corpus.cargar(aj), codificador_para(vectores))
+    b.buscar("hola")
+    _, (texto_tema, _) = _subida_con_indice(tmp_path)         # sin avisar
+    assert b.buscar(texto_tema)["candidatos"]["tema"][0]["id"] == "Nuria_Nueva_seg01"
+
+
+def test_con_embeddings_openrouter_no_hace_falta_sentence_transformers(tmp_path, monkeypatch):
+    real = bq.importlib.util.find_spec
+    monkeypatch.setattr(bq.importlib.util, "find_spec",
+                        lambda n, *a: None if n == "sentence_transformers" else real(n, *a))
+    aj = _ajustes(openrouter_clave="sk-or-x")
+    assert bq.Buscador(aj, bq.Corpus.cargar(aj)).motivo_no_disponible() is None
+    sin_clave = _ajustes()
+    assert "MDF_OPENROUTER_CLAVE" in bq.Buscador(sin_clave, bq.Corpus.cargar(sin_clave)).motivo_no_disponible()
+    local = _ajustes(embeddings="local")
+    assert "sentence_transformers" in bq.Buscador(local, bq.Corpus.cargar(local)).motivo_no_disponible()

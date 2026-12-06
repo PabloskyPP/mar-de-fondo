@@ -16,6 +16,7 @@ from app.proceso.categorizar import (
     resolver,
     segmentador_openrouter,
 )
+from tests.test_vectores import Enviar
 from tests.conftest import EMAIL, entrar, requiere_ffmpeg
 
 DATOS = RAIZ / "tests" / "datos" / "segmentacion"
@@ -216,7 +217,8 @@ def _cliente(tmp_path, modelo):
     ajustes = Ajustes(_env_file=None, subidas_dir=tmp_path / "subidas", secreto="s", min_libre_bytes=0,
                       buscador="off", cola_automatica=False)
     app = crear_app(ajustes, transcriptor=lambda wav, idioma, clave: SCRIBE,
-                    segmentador=segmentador_openrouter(ajustes, llamar_factory=modelo.factory))
+                    segmentador=segmentador_openrouter(ajustes, llamar_factory=modelo.factory),
+                    enviar_vectores=Enviar())
     c = TestClient(app)
     c.app.state.almacen.crear_usuario(EMAIL, "contrasena-larga")
     return c
@@ -322,7 +324,8 @@ def test_clave_mala_da_error_y_reintentar_no_vuelve_a_transcribir(tmp_path, vide
         ajustes = Ajustes(_env_file=None, subidas_dir=tmp_path / "subidas", secreto="s",
                           min_libre_bytes=0, buscador="off", cola_automatica=False)
         return TestClient(crear_app(ajustes, transcriptor=transcriptor,
-                                    segmentador=segmentador_openrouter(ajustes, llamar_factory=factory)))
+                                    segmentador=segmentador_openrouter(ajustes, llamar_factory=factory),
+                                    enviar_vectores=Enviar()))
 
     with app_con(factory_mala) as c:
         c.app.state.almacen.crear_usuario(EMAIL, "contrasena-larga")

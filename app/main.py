@@ -7,6 +7,7 @@ Arranque local::
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import math
@@ -14,7 +15,7 @@ import mimetypes
 import re
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from fastapi import FastAPI, Request
@@ -25,7 +26,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
-from .busqueda import TIPOS, Buscador, Corpus, ErrorBusqueda
+from .busqueda import DIMENSION, TIPOS, Buscador, Corpus, ErrorBusqueda
 from .catalogo import Catalogo, Entrevista, cargar_catalogo
 from .config import RAIZ, Ajustes, obtener_ajustes
 from .panel import crear_router
@@ -265,6 +266,30 @@ def _segmentador_falso(ajustes: Ajustes) -> Segmentador:
     return segmentador_openrouter(ajustes, llamar_factory=lambda clave: lambda mensajes: texto)
 
 
+def _enviar_vectores_falso() -> Callable[..., Any]:
+    """Demo local (MDF_TRANSCRIPTOR=falso): vectores deterministas derivados del hash del texto."""
+    import numpy as np
+
+    class _Respuesta:
+        status_code, text = 200, ""
+
+        def __init__(self, datos: dict):
+            self._datos = datos
+
+        def json(self) -> dict:
+            return self._datos
+
+    def enviar(url: str, **kw: Any) -> _Respuesta:
+        datos = []
+        for i, texto in enumerate(kw["json"]["input"]):
+            semilla = int(hashlib.sha256(texto.encode("utf-8")).hexdigest()[:16], 16)
+            v = np.random.default_rng(semilla).standard_normal(DIMENSION)
+            datos.append({"index": i, "embedding": (v / np.linalg.norm(v)).tolist()})
+        return _Respuesta({"data": datos})
+
+    return enviar
+
+
 _POR_DEFECTO: Any = object()  # distingue «no dado» de «None» (= no categorizar)
 
 
@@ -273,8 +298,11 @@ def crear_app(
     buscador: Buscador | None = None,
     transcriptor: Transcriptor | None = None,
     segmentador: Segmentador | None = _POR_DEFECTO,
+    enviar_vectores: Callable[..., Any] | None = None,
 ) -> FastAPI:
     ajustes = ajustes or obtener_ajustes()
+    if enviar_vectores is None and ajustes.transcriptor == "falso":
+        enviar_vectores = _enviar_vectores_falso()
     if transcriptor is None:
         transcriptor = (_transcriptor_falso() if ajustes.transcriptor == "falso"
                         else transcribir_scribe(ajustes.elevenlabs_url))
@@ -321,7 +349,11 @@ def crear_app(
         def al_terminar() -> None:
             app.state.catalogo = cargar_catalogo(ajustes, app.state.busqueda.cortes)
 
-        app.state.cola = Cola(ajustes, app.state.almacen, transcriptor, segmentador, al_terminar)
+        def al_indexar() -> None:
+            app.state.buscador.recargar_subidas()
+
+        app.state.cola = Cola(ajustes, app.state.almacen, transcriptor, segmentador, al_terminar,
+                              al_indexar, enviar_vectores)
         if ajustes.cola_automatica:
             app.state.cola.iniciar()
         try:

@@ -28,7 +28,7 @@ PAUSA_LOGIN_FALLIDO = 1.0
 TEXTO_ESTADO = {
     "subido": "Subido, en cola",
     "audio": "Extrayendo el audio y transcribiendo",
-    "transcrito": "Transcrito, categorizando",
+    "transcrito": "Creando los capítulos y el índice de búsqueda",
     "categorizado": "Listo",
     "error": "Error",
 }

@@ -61,6 +61,16 @@ class Ajustes(BaseSettings):
     # construyó el índice. Puede ser una ruta local con una copia del modelo.
     modelo_consultas: str = "BAAI/bge-m3"
     modelo_dispositivo: str = ""  # "" = automático (cuda si hay, si no cpu)
+    # Cómo se codifican las consultas (y los capítulos subidos): "openrouter" (BGE-M3 por la
+    # API de OpenRouter, sin cargar el modelo) o "local" (SentenceTransformer, necesita el extra
+    # «busqueda»). OpenRouter no sirve este modelo por su ruta UE: los textos salen de la UE
+    # (decisión de Agus, 06/12).
+    embeddings: str = "openrouter"
+    url_embeddings: str = "https://openrouter.ai/api/v1/embeddings"
+    modelo_embeddings: str = "baai/bge-m3"
+    # Clave del servidor para vectorizar las consultas del buscador (que es público).
+    # Solo en .env: nunca en git ni en los logs.
+    openrouter_clave: str = ""
     # Carga el modelo al arrancar en vez de en la primera consulta.
     buscador_precarga: bool = False
     # Búsqueda guardada de referencia: aporta el texto y la fecha de la consulta
@@ -111,6 +121,10 @@ class Ajustes(BaseSettings):
         if self.indice_dir is not None:
             return self._absoluta(self.indice_dir)
         return self.datos_ruta / "indice"
+
+    @property
+    def indice_subidas_ruta(self) -> Path:
+        return self.subidas_ruta / "indice"
 
     @property
     def transcripciones_ruta(self) -> Path:

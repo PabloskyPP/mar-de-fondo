@@ -8,6 +8,7 @@ from app.config import RAIZ
 from app.proceso import scribe
 from app.proceso.audio import ErrorProceso
 from tests.conftest import EMAIL, entrar, requiere_ffmpeg
+from tests.test_vectores import Enviar
 
 SCRIBE = json.loads((RAIZ / "tests/datos/segmentacion/scribe_pilar.json").read_text(encoding="utf-8"))
 CLAVES = {"elevenlabs": "sk_eleven_1234ABCD", "openrouter": "sk-or-v1-abcdWXYZ"}
@@ -27,7 +28,9 @@ class Falso:
         return SCRIBE
 
 
-def _cliente(tmp_path, transcriptor, segmentador=None, **kw):
+def _cliente(tmp_path, transcriptor, segmentador=None, enviar_vectores=None, **kw):
+    if enviar_vectores is None:
+        enviar_vectores = Enviar()  # las pruebas nunca llaman a OpenRouter de verdad
     kw.setdefault("subidas_dir", tmp_path / "subidas")
     kw.setdefault("secreto", "s")
     kw.setdefault("min_libre_bytes", 0)
@@ -36,7 +39,8 @@ def _cliente(tmp_path, transcriptor, segmentador=None, **kw):
     from app.config import Ajustes
     from app.main import crear_app
     from fastapi.testclient import TestClient
-    c = TestClient(crear_app(Ajustes(_env_file=None, **kw), transcriptor=transcriptor, segmentador=segmentador))
+    c = TestClient(crear_app(Ajustes(_env_file=None, **kw), transcriptor=transcriptor, segmentador=segmentador,
+                              enviar_vectores=enviar_vectores))
     if c.app.state.almacen.usuario(1) is None:  # al «reiniciar» sobre la misma carpeta ya existe
         c.app.state.almacen.crear_usuario(EMAIL, "contrasena-larga")
     return c
@@ -390,3 +394,66 @@ def test_reanudada_con_transcripcion_en_disco_queda_en_la_base(tmp_path, video_c
     with _cliente(tmp_path, Prohibido()) as c2:
         c2.app.state.cola.procesar_pendientes()
         assert c2.app.state.almacen.transcripcion(s.id)["frases"]
+
+
+# --- Vectores e índice de búsqueda ----------------------------------------------------
+
+class _Prohibido:
+    def __call__(self, url, **kw):
+        raise AssertionError("no debe pagar otra vez a OpenRouter")
+
+
+@requiere_ffmpeg
+def test_categorizada_tiene_vectores_e_indice(tmp_path, video_corto):
+    import faiss
+    avisos = []
+    env = Enviar()
+    with _cliente(tmp_path, Falso(), _SegmentadorConTema(), env) as c:
+        c.app.state.cola.al_indexar = lambda: avisos.append(1)
+        _subir(c, video_corto)
+        c.app.state.cola.procesar_pendientes()
+        s = _subida(c)
+        assert s.estado == "categorizado" and s.error is None
+        vectores = c.app.state.almacen.vectores()
+        assert sorted((i, t) for i, t, _ in vectores) == [
+            ("Maria_Prueba_hist01", "historia"), ("Maria_Prueba_seg01", "tema")]
+        carpeta = c.app.state.ajustes.subidas_ruta / "indice"
+        assert faiss.read_index(str(carpeta / "temas.faiss")).ntotal == 1
+        assert faiss.read_index(str(carpeta / "historias.faiss")).ntotal == 1
+        assert avisos == [1]
+        textos = [t for _, kw in env.llamadas for t in kw["json"]["input"]]
+        assert textos == ["Un tema\n\nResumen\n\ntexto", "H\n\nS"]
+        assert env.llamadas[0][1]["headers"]["Authorization"] == "Bearer " + CLAVES["openrouter"]
+
+
+@requiere_ffmpeg
+def test_reanudar_con_vectores_no_vuelve_a_pagar_pero_reconstruye(tmp_path, video_corto):
+    import faiss
+    with _cliente(tmp_path, Falso(), _SegmentadorConTema()) as c:
+        _subir(c, video_corto)
+        c.app.state.cola.procesar_pendientes()
+        s = _subida(c)
+        ruta = c.app.state.ajustes.subidas_ruta / "indice" / "temas.faiss"
+        ruta.unlink()
+        c.app.state.almacen.cambiar_estado(s.id, "subido")
+    with _cliente(tmp_path, Falso(), _SegmentadorConTema(), _Prohibido()) as c2:
+        c2.app.state.cola.procesar_pendientes()
+        assert _subida(c2).estado == "categorizado"
+        assert faiss.read_index(str(ruta)).ntotal == 1
+
+
+@requiere_ffmpeg
+def test_sin_saldo_da_error_y_reintentar_lo_completa(tmp_path, video_corto):
+    sin_saldo = Enviar(codigo=402)
+    with _cliente(tmp_path, Falso(), _SegmentadorConTema(), sin_saldo) as c:
+        _subir(c, video_corto)
+        c.app.state.cola.procesar_pendientes()
+        s = _subida(c)
+        assert s.estado == "error" and s.error == "La cuenta de OpenRouter no tiene saldo"
+        assert c.app.state.almacen.vectores() == []
+    with _cliente(tmp_path, Falso(), _SegmentadorConTema(), Enviar()) as c2:
+        entrar(c2)
+        assert c2.post(f"/panel/subidas/{s.id}/reintentar", follow_redirects=False).status_code == 303
+        c2.app.state.cola.procesar_pendientes()
+        assert _subida(c2).estado == "categorizado"
+        assert len(c2.app.state.almacen.vectores()) == 2
