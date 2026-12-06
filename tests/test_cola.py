@@ -105,6 +105,7 @@ def test_json_a_medias_no_se_da_por_bueno(tmp_path, video_corto):
         assert s.estado == "error" and s.error.startswith("Error inesperado")
 
 
+@requiere_ffmpeg
 def test_clave_invalida(tmp_path, video_corto):
     falso = Falso(ErrorProceso("La clave de ElevenLabs no es válida"))
     with _cliente(tmp_path, falso) as c:
@@ -112,6 +113,22 @@ def test_clave_invalida(tmp_path, video_corto):
         c.app.state.cola.procesar_pendientes()
         s = _subida(c)
         assert s.estado == "error" and s.error == "La clave de ElevenLabs no es válida"
+
+
+@requiere_ffmpeg
+def test_transcripcion_en_disco_sin_registro_se_registra(tmp_path, video_corto):
+    """Si el proceso murió tras guardar el JSON y antes de registrar el vídeo, se completa sin pagar."""
+    from app.proceso import salida
+    from app.jsonatomico import escribir_json
+    falso = Falso()
+    with _cliente(tmp_path, falso) as c:
+        _subir(c, video_corto)
+        escribir_json(salida.ruta_transcripcion(c.app.state.ajustes, "Maria_Prueba"), SCRIBE)
+        c.app.state.cola.procesar_pendientes()
+        assert falso.llamadas == 0
+        assert _subida(c).estado == "transcrito"
+        assert "María Prueba" in c.get("/catalogo").text
+        assert not (c.app.state.ajustes.subidas_ruta / "audio" / "Maria_Prueba.wav").exists()
 
 
 @requiere_ffmpeg

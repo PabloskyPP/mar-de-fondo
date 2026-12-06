@@ -58,24 +58,26 @@ class Cola:
         raiz = self.ajustes.subidas_ruta
         clave_eleven, clave_openrouter = self.almacen.claves(subida.usuario_id)
 
-        wav = raiz / "audio" / f"{subida.interview_id}.wav"
-        if not wav.exists():
-            extraer_audio(raiz / "videos" / subida.video, wav)
-            self.almacen.cambiar_estado(subida.id, "audio")
-
         ruta = salida.ruta_transcripcion(self.ajustes, subida.interview_id)
         if not ruta.exists():
+            wav = raiz / "audio" / f"{subida.interview_id}.wav"
+            if not wav.exists():
+                extraer_audio(raiz / "videos" / subida.video, wav)
+                self.almacen.cambiar_estado(subida.id, "audio")
             if not clave_eleven:
                 raise ErrorProceso("Falta la clave de ElevenLabs")
             respuesta = self.transcriptor(wav, subida.idioma, clave_eleven)
             escribir_json(ruta, respuesta)
-            salida.registrar_video(self.ajustes, subida.interview_id, subida.persona, subida.video)
+            wav.unlink(missing_ok=True)  # el WAV es solo un paso intermedio
+
+        # Con la transcripción en disco, el registro se repite siempre (es idempotente):
+        # si el proceso murió justo después de guardarla, aquí se completa.
+        salida.registrar_video(self.ajustes, subida.interview_id, subida.persona, subida.video)
+        if self.almacen.subida(subida.id).estado in ("subido", "audio"):
             self.almacen.cambiar_estado(subida.id, "transcrito")
-            self._terminar()
+        self._terminar()
 
         if self.segmentador is None:
-            if self.almacen.subida(subida.id).estado != "transcrito":
-                self.almacen.cambiar_estado(subida.id, "transcrito")
             return
 
         # Tarea 6: segmentar con OpenRouter.

@@ -46,10 +46,12 @@ def extraer_audio(video: Path, wav: Path) -> None:
         r = subprocess.run(
             ["ffmpeg", "-y", "-loglevel", "error", "-i", str(video), "-vn", "-ac", "1",
              "-ar", "16000", "-c:a", "pcm_s16le", "-f", "wav", str(parcial)],
-            capture_output=True, text=True,
+            capture_output=True, text=True, timeout=3600,
         )
         if r.returncode != 0:
             raise ErrorProceso("No se pudo extraer el audio del vídeo")
         parcial.replace(wav)
+    except subprocess.TimeoutExpired as exc:
+        raise ErrorProceso("La extracción del audio tardó demasiado") from exc
     finally:
         parcial.unlink(missing_ok=True)
