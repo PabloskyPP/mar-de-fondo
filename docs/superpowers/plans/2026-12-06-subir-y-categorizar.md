@@ -700,6 +700,45 @@ Pedido por Agus el 06/12: «guarda la transcript en la db tb, para poder despué
 - [ ] **Step 6: README** — una sección corta «Base de datos» con las seis tablas, qué guarda cada una y un ejemplo de consulta.
 - [ ] **Step 7: commit**
 
+### Task 11 (tarea 11): vectores BGE-M3 por OpenRouter e índice FAISS de subidas (añadida el 06/12)
+
+Pedido por Agus el 06/12 para la reunión del 9: «transcribirlo, segmentación con timestamp por tema e historia, vectorización, almacenamiento en índice FAISS y base de datos». Decisión de Agus: BGE-M3 por OpenRouter aunque no esté en la UE («no pasa nada si no está en UE»), para no cargar el modelo (2,5–3 GB) en anceu-vps. OpenRouter sirve `baai/bge-m3` (1024 dimensiones, el mismo modelo del índice de la demo) en `https://openrouter.ai/api/v1/embeddings` (API compatible con OpenAI; no hay ruta UE para este modelo). El índice de la demo (`datos/demo/indice`) no se toca.
+
+**Files:**
+- Create: `app/vectores.py`, `tests/test_vectores.py`
+- Modify: `app/config.py`, `app/subidas.py`, `app/proceso/cola.py`, `app/busqueda.py`, `app/main.py`, `README.md`, `.env.example`
+- Test: `tests/test_vectores.py`, `tests/test_cola.py`, tests del buscador existentes (`tests/test_busqueda*.py`)
+
+**Interfaces:**
+- `Ajustes`: `embeddings: str = "openrouter"` (`MDF_EMBEDDINGS`, `openrouter` o `local`; `local` es el SentenceTransformer de hoy), `url_embeddings: str = "https://openrouter.ai/api/v1/embeddings"`, `modelo_embeddings: str = "baai/bge-m3"`, `openrouter_clave: str = ""` (`MDF_OPENROUTER_CLAVE`: clave del servidor para vectorizar las consultas del buscador, que es público). Secreto: solo en `.env`, nunca en git ni logs.
+- `app/vectores.py`:
+  - `texto_tema(t: dict) -> str` = `"\n\n".join([title, summary, transcript_text])` (estrategia «C:title+summary+transcript_text» del manifiesto de la demo); `texto_historia(h: dict) -> str` = `"\n\n".join([title, summary])`.
+  - `pedir_vectores(textos: list[str], clave: str, ajustes: Ajustes, enviar=None) -> numpy.ndarray` (float32, forma `(len(textos), 1024)`, normalizado L2): un POST con `{"model": ajustes.modelo_embeddings, "input": textos, "provider": {"data_collection": "deny"}}`, `Authorization: Bearer <clave>`, timeout 120 s, lotes de 32 textos. `enviar` inyectable para pruebas (como `llamar_openrouter`). Errores con los mismos textos que la tarea 6 para 401/402/429/4xx/5xx/red (reutiliza su función de mensajes si existe; si no, sácala a un sitio común, sin duplicar). Comprueba dimensión 1024 y valores finitos; si no, `ErrorProceso("OpenRouter devolvió vectores no válidos")`.
+  - `codificador_openrouter(ajustes: Ajustes) -> Callable[[str], np.ndarray]`: vectoriza una consulta con `ajustes.openrouter_clave`; si está vacía, `ErrorBusqueda("Falta MDF_OPENROUTER_CLAVE para buscar")`.
+  - `reconstruir_indice(ajustes: Ajustes, almacen: Almacen) -> None`: lee todos los vectores de la base de datos y escribe en `subidas_ruta/indice/` `temas.faiss`, `historias.faiss` (`IndexFlatIP`) y `temas_mapa.json`, `historias_mapa.json` (`[{"faiss_row", "id"}]`, mismo formato que la demo), cada uno con escritura atómica (temporal + `os.replace`), bajo un cerrojo de módulo.
+- Tabla nueva `vectores(id TEXT PRIMARY KEY, subida_id INTEGER NOT NULL REFERENCES subidas(id), tipo TEXT NOT NULL CHECK (tipo IN ('tema','historia')), modelo TEXT NOT NULL, vector BLOB NOT NULL)` (1024 float32, `tobytes()`). `Almacen.guardar_vectores(subida_id, filas: list[tuple[str, str, bytes]], modelo: str)` sustituye los de la subida; `Almacen.vectores() -> list[tuple[str, str, bytes]]` (id, tipo, vector) ordenado por `subida_id`, `id`; `borrar_subida` también los borra.
+- Cola: tras `guardar_capitulos` y antes de `categorizado`, si la subida no tiene vectores en la base de datos, `pedir_vectores` de sus temas e historias con la clave OpenRouter del usuario, `guardar_vectores`, `reconstruir_indice`, y avisa al buscador para que recargue el índice de subidas. Pagar una vez: si ya hay vectores, no se vuelve a llamar (pero sí se reconstruye el índice). Texto de estado en el panel: el de `transcrito` pasa a «Creando los capítulos y el índice de búsqueda».
+- Buscador:
+  - `Corpus` incluye también los temas e historias de `subidas_ruta/temas.json` e `historias.json` para `clip()` y para los documentos del índice de subidas, pero las comprobaciones del índice de la demo (sha256, tamaños, mapa) siguen usando solo los de la demo.
+  - Carga además el índice de subidas si existe (si falta o está vacío, se busca solo en la demo), comprobando que cada `id` del mapa está en los documentos de subidas (si no, se ignora ese índice con un aviso en el log, sin tumbar el buscador). Se recarga cuando la cola avisa (o cuando cambia el mtime de los ficheros).
+  - `recuperar_candidatos` busca en los dos índices de cada clase y junta por `score_coseno` antes de cortar en `k_por_indice`; `rank_en_su_indice` se numera tras juntar. Todo lo demás (selección, playlist) igual. La caché de consultas se vacía al recargar el índice de subidas.
+  - `_vector`: con `embeddings == "openrouter"` usa `codificador_openrouter` (no se importa `sentence_transformers` ni torch); con `local`, lo de hoy. `motivo_no_disponible` con `openrouter` ya no exige `sentence_transformers`, sí `faiss` y `numpy`, y la clave.
+- `pyproject.toml`: `faiss-cpu` y `numpy` pasan a dependencias normales si hoy están solo en el extra `busqueda`; `sentence-transformers`/torch se quedan en el extra (solo para `local`).
+
+- [ ] **Step 1: tests que fallan** (en `tests/test_vectores.py` salvo que se diga):
+  - `pedir_vectores` con `enviar` falso: manda modelo, input, `provider.data_collection == "deny"` y el Bearer; devuelve `(n, 1024)` normalizado; 70 textos → 3 llamadas (32+32+6) en orden; dimensión 1023 → `ErrorProceso`; 401 → el mismo texto que la tarea 6.
+  - `texto_tema` / `texto_historia` exactos.
+  - `guardar_vectores` + `vectores()` (ida y vuelta de bytes) y sustitución; `borrar_subida` los quita.
+  - `reconstruir_indice`: con vectores de dos subidas, `ntotal` y mapas alineados; sin vectores, ficheros con 0 filas (o ausentes) y el buscador sigue con la demo.
+  - `test_cola.py`: con transcriptor/segmentador falsos y `enviar` falso, la subida acaba en `categorizado`, con filas en `vectores` (una por tema e historia) y `indice/temas.faiss` con ese número de filas; reanudar con vectores ya guardados no vuelve a llamar a la API (`enviar` que falla si se le llama); un 402 deja la subida en `error` con el texto de saldo, y «Reintentar» la completa.
+  - Buscador (con codificador inyectado que devuelve el vector de un tema subido): la consulta devuelve ese tema de la subida en `candidatos` mezclado con los de la demo por puntuación, y `clip()` de ese resultado funciona; un mapa de subidas con un id desconocido → se ignora el índice de subidas y la demo sigue funcionando; las pruebas del buscador que ya existen siguen en verde.
+- [ ] **Step 2: ver que fallan**.
+- [ ] **Step 3: implementar** lo de Interfaces.
+- [ ] **Step 4: verde**: los ficheros tocados y la suite entera (`.venv/bin/python -m pytest -q`) y `cd tests/js && npm test` (sin fallos nuevos).
+- [ ] **Step 5: comprobación a mano** sin red: `MDF_TRANSCRIPTOR=falso` debe usar también un vectorizador falso determinista (vector derivado del hash del texto, normalizado), para que la demo sin coste llegue a «Listo» con índice de subidas. Subir un vídeo por curl, esperar «Listo» y enseñar en el informe: filas de `vectores`, `ntotal` de `indice/temas.faiss`, y un `GET /api/buscar?...` (la ruta que use la app) con un codificador falso que devuelve la entrevista subida. La prueba con la clave real la hará Agus en el despliegue: dejar en el README los comandos para comprobarlo (consulta de `busqueda_referencia.json` y comparar los primeros resultados con los de la demo).
+- [ ] **Step 6: README y `.env.example`**: `MDF_EMBEDDINGS`, `MDF_OPENROUTER_CLAVE`, que los textos de los capítulos y las consultas van a OpenRouter fuera de la UE (decisión de Agus del 06/12) y que el índice de la demo no cambia.
+- [ ] **Step 7: commit**
+
 ## Orden y el hito del 9/12
 
 Las tareas 1 a 5 bastan para el hito (subir y que se transcriba solo). Con la tarea 5 hecha se puede desplegar (tarea 8, paso 4) sin segmentador: las subidas se quedan en «Transcrito». Las tareas 6 y 7 se suman después sin cambiar el despliegue.
