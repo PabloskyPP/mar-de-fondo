@@ -63,12 +63,15 @@ class Cola:
         transcripcion = leer_json_valido(ruta)
         if transcripcion is None:
             wav = raiz / "audio" / f"{subida.interview_id}.wav"
+            # «audio» cubre la extracción y la llamada a Scribe (el panel lo dice así).
+            self.almacen.cambiar_estado(subida.id, "audio")
             if not wav.exists():
                 extraer_audio(raiz / "videos" / subida.video, wav)
-                self.almacen.cambiar_estado(subida.id, "audio")
             if not clave_eleven:
                 raise ErrorProceso("Falta la clave de ElevenLabs")
             transcripcion = self.transcriptor(wav, subida.idioma, clave_eleven)
+            if not isinstance(transcripcion, dict) or not isinstance(transcripcion.get("words"), list):
+                raise ErrorProceso("ElevenLabs devolvió una respuesta sin palabras")
             escribir_json(ruta, transcripcion)
             wav.unlink(missing_ok=True)  # el WAV es solo un paso intermedio
 

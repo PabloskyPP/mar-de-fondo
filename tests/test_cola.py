@@ -299,3 +299,44 @@ def test_transcripcion_a_medias_no_vale(tmp_path, video_corto):
         assert falso.llamadas == 1
         assert _subida(c).estado == "transcrito"
         assert json.loads(ruta.read_text(encoding="utf-8")) == SCRIBE
+
+
+@requiere_ffmpeg
+def test_estado_audio_durante_extraccion_y_transcripcion(tmp_path, video_corto, monkeypatch):
+    vistos = []
+    from app.proceso import cola as modulo
+    original = modulo.extraer_audio
+
+    def extraer(video, wav):
+        vistos.append(("extraer", _subida(c).estado))
+        original(video, wav)
+
+    class Espia(Falso):
+        def __call__(self, wav, idioma, clave):
+            vistos.append(("scribe", _subida(c).estado))
+            return super().__call__(wav, idioma, clave)
+
+    monkeypatch.setattr(modulo, "extraer_audio", extraer)
+    with _cliente(tmp_path, Espia()) as c:
+        _subir(c, video_corto)
+        c.app.state.cola.procesar_pendientes()
+    assert vistos == [("extraer", "audio"), ("scribe", "audio")]
+
+
+@requiere_ffmpeg
+def test_respuesta_de_scribe_sin_palabras_da_error_y_no_se_guarda(tmp_path, video_corto):
+    for n, mala in enumerate(({"text": "hola"}, {"words": "no"}, ["words"], None)):
+        sub = tmp_path / str(n)
+
+        class Mala(Falso):
+            def __call__(self, wav, idioma, clave, mala=mala):
+                self.llamadas += 1
+                return mala
+
+        with _cliente(sub, Mala()) as c:
+            _subir(c, video_corto)
+            c.app.state.cola.procesar_pendientes()
+            s = _subida(c)
+            assert s.estado == "error"
+            assert s.error == "ElevenLabs devolvió una respuesta sin palabras"
+            assert not list((c.app.state.ajustes.subidas_ruta).rglob("Maria_Prueba*.json"))
