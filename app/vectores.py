@@ -25,7 +25,8 @@ from .subidas import Almacen
 log = logging.getLogger("mardefondo.vectores")
 
 LOTE = 32
-TIMEOUT = 120
+TIMEOUT = 120  # un lote de capítulos
+TIMEOUT_CONSULTA = 20  # una consulta del buscador, que es público: no puede colgarse
 _cerrojo = threading.Lock()
 
 
@@ -43,7 +44,7 @@ def _no_validos() -> ErrorProceso:
 
 
 def pedir_vectores(textos: list[str], clave: str, ajustes: Ajustes,
-                   enviar: Callable[..., Any] | None = None) -> np.ndarray:
+                   enviar: Callable[..., Any] | None = None, timeout: float = TIMEOUT) -> np.ndarray:
     """Un vector BGE-M3 por texto (float32, normalizado L2), en lotes de 32."""
     bloques = []
     for i in range(0, len(textos), LOTE):
@@ -51,9 +52,11 @@ def pedir_vectores(textos: list[str], clave: str, ajustes: Ajustes,
         r = post_openrouter(ajustes.url_embeddings, clave, {
             "model": ajustes.modelo_embeddings, "input": lote,
             "provider": {"data_collection": "deny"},
-        }, timeout=TIMEOUT, enviar=enviar)
+        }, timeout=timeout, enviar=enviar)
         try:
             datos = sorted(r.json()["data"], key=lambda d: d["index"])
+            if [d["index"] for d in datos] != list(range(len(lote))):
+                raise _no_validos()
             v = np.asarray([d["embedding"] for d in datos], dtype=np.float32)
         except (KeyError, TypeError, ValueError, AttributeError) as exc:
             raise _no_validos() from exc
@@ -74,7 +77,7 @@ def codificador_openrouter(ajustes: Ajustes) -> Callable[[str], np.ndarray]:
         if not ajustes.openrouter_clave:
             raise ErrorBusqueda("Falta MDF_OPENROUTER_CLAVE para buscar")
         try:
-            return pedir_vectores([texto], ajustes.openrouter_clave, ajustes)[0]
+            return pedir_vectores([texto], ajustes.openrouter_clave, ajustes, timeout=TIMEOUT_CONSULTA)[0]
         except ErrorProceso as exc:
             raise ErrorBusqueda(str(exc)) from exc
     return codificar

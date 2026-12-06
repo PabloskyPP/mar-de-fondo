@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -43,11 +45,16 @@ def datos_copia(tmp_path: Path) -> Path:
     return destino
 
 
+# Carpeta de subidas que nunca tiene índice: las pruebas no deben leer el datos/subidas del desarrollador.
+SUBIDAS_AUSENTES = Path(tempfile.gettempdir()) / "mdf-pruebas-sin-subidas"
+
+
 def hacer_cliente(buscador=None, **kw) -> TestClient:
     """Cliente de pruebas. El buscador real queda desactivado (no debe descargar el modelo);
     se puede inyectar uno con un codificador simulado."""
     kw.setdefault("buscador", "off")
     kw.setdefault("cola_automatica", False)
+    kw.setdefault("subidas_dir", SUBIDAS_AUSENTES)
     ajustes = Ajustes(_env_file=None, **kw)
     return TestClient(crear_app(ajustes, buscador=buscador))
 
@@ -122,3 +129,37 @@ def entrar(cliente: TestClient) -> None:
 def _sin_pausa_en_login(monkeypatch):
     """La pausa tras un login fallido haría lentas las pruebas."""
     monkeypatch.setattr("app.panel.PAUSA_LOGIN_FALLIDO", 0)
+
+
+# --- Falsos de OpenRouter (vectores) ------------------------------------------
+
+def vector_de(texto: str, dim: int = 1024):
+    import numpy as np
+    semilla = int(hashlib.sha256(texto.encode()).hexdigest()[:8], 16)
+    v = np.random.default_rng(semilla).standard_normal(dim).astype("float32")
+    return v / np.linalg.norm(v)
+
+
+class Respuesta:
+    def __init__(self, codigo=200, datos=None, texto=""):
+        self.status_code, self._datos, self.text = codigo, datos, texto
+
+    def json(self):
+        return self._datos
+
+
+class Enviar:
+    """Sustituto de httpx.post: guarda las llamadas y devuelve un vector por texto."""
+
+    def __init__(self, dim=1024, codigo=200):
+        self.llamadas, self.dim, self.codigo = [], dim, codigo
+
+    def __call__(self, url, **kw):
+        self.llamadas.append((url, kw))
+        if self.codigo != 200:
+            return Respuesta(self.codigo, texto="x")
+        textos = kw["json"]["input"]
+        # sin ordenar a propósito: la respuesta lleva «index»
+        datos = [{"index": i, "embedding": (vector_de(t, self.dim) * 3).tolist()}
+                 for i, t in enumerate(textos)]
+        return Respuesta(datos={"data": list(reversed(datos))})

@@ -22,12 +22,13 @@ np = pytest.importorskip("numpy")
 
 from app import busqueda as bq
 from app.config import Ajustes
-from tests.conftest import DEMO, hacer_cliente
+from tests.conftest import DEMO, SUBIDAS_AUSENTES, hacer_cliente
 
 REFERENCIA = json.loads((DEMO / "busqueda_referencia.json").read_text(encoding="utf-8"))
 
 
 def _ajustes(**kw) -> Ajustes:
+    kw.setdefault("subidas_dir", SUBIDAS_AUSENTES)  # nunca el datos/subidas real
     return Ajustes(_env_file=None, **kw)
 
 
@@ -356,7 +357,7 @@ def test_la_consulta_encuentra_el_tema_subido_mezclado_con_la_demo(tmp_path, vec
     ids = [c["id"] for c in r["candidatos"]["tema"]]
     assert ids[0] == "Nuria_Nueva_seg01"                         # puntuación 1.0 la pone la primera
     assert r["candidatos"]["tema"][0]["rank_en_su_indice"] == 1
-    assert len(ids) == 15 and any(i.startswith("Carmen") or "_seg" in i for i in ids[1:])
+    assert len(ids) == 15 and set(ids[1:]) <= set(vectores) and len(set(ids[1:])) == 14   # el resto, de la demo
     puntuaciones = [c["score_coseno"] for c in r["candidatos"]["tema"]]
     assert puntuaciones == sorted(puntuaciones, reverse=True)
     assert [c["rank_en_su_indice"] for c in r["candidatos"]["tema"]] == list(range(1, 16))
@@ -385,7 +386,51 @@ def test_mapa_de_subidas_con_id_desconocido_se_ignora_y_la_demo_sigue(tmp_path, 
         r = b.buscar("como:Carmen_Vileda_Rey_hist02")
     assert r["seleccion"][0]["id"] == "Carmen_Vileda_Rey_hist02"
     assert not any(c["id"].startswith("Nuria") for c in r["candidatos"]["historia"])
-    assert "Desconocido_seg99" in caplog.text or "subidas" in caplog.text
+    assert "Se ignora el índice de las entrevistas subidas" in caplog.text
+    assert "Desconocido_seg99" in caplog.text
+
+
+def test_indice_de_subidas_con_cero_filas_busca_solo_en_la_demo(tmp_path, vectores):
+    from app import vectores as vz
+    from app.subidas import Almacen
+    aj = _ajustes(subidas_dir=tmp_path / "subidas", secreto="s")
+    vz.reconstruir_indice(aj, Almacen(aj.subidas_ruta / "subidas.db", "s"))   # ficheros presentes, ntotal 0
+    assert (aj.subidas_ruta / "indice" / "temas.faiss").is_file()
+    b = bq.Buscador(aj, bq.Corpus.cargar(aj), codificador_para(vectores))
+    r = b.buscar("como:Carmen_Vileda_Rey_hist02")
+    assert r["seleccion"][0]["id"] == "Carmen_Vileda_Rey_hist02" and len(r["candidatos"]["tema"]) == 15
+
+
+def test_vectorizar_no_retiene_el_cerrojo(tmp_path, vectores):
+    """Mientras una consulta espera a la red, otra consulta en caché y la recarga de la cola no se bloquean."""
+    import threading
+    base = codificador_para(vectores)
+    suelta, dentro = threading.Event(), threading.Event()
+
+    def lento(texto):
+        if texto == "consulta lenta":
+            dentro.set()
+            assert suelta.wait(10)
+        return base(texto)
+
+    aj = _ajustes()
+    b = bq.Buscador(aj, bq.Corpus.cargar(aj), lento)
+    b.buscar("como:Carmen_Vileda_Rey_hist02")                 # queda en caché
+    hilo = threading.Thread(target=lambda: b.buscar("consulta lenta"), daemon=True)
+    hilo.start()
+    assert dentro.wait(5)
+    hecho = []
+    def otras():
+        b.recargar_subidas()
+        b.buscar("como:Carmen_Vileda_Rey_hist02")             # la caché se vació: vuelve a vectorizar (rápido)
+        hecho.append(1)
+    t2 = threading.Thread(target=otras, daemon=True)
+    t2.start()
+    t2.join(3)
+    assert hecho == [1], "recargar_subidas o una consulta quedaron bloqueadas por la vectorización lenta"
+    suelta.set()
+    hilo.join(10)
+    assert not hilo.is_alive()
 
 
 def test_recarga_el_indice_de_subidas_y_vacia_la_cache(tmp_path, vectores):

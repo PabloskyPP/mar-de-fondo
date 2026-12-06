@@ -348,6 +348,10 @@ class Almacen:
             return con.execute(
                 "SELECT COUNT(*) FROM vectores WHERE subida_id = ?", (subida_id,)).fetchone()[0]
 
+    def ids_vectores(self, subida_id: int) -> set[str]:
+        with closing(self._conexion()) as con:
+            return {i for (i,) in con.execute("SELECT id FROM vectores WHERE subida_id = ?", (subida_id,))}
+
     def vectores(self) -> list[tuple[str, str, bytes]]:
         """(id, tipo, vector) de todas las subidas, ordenados por subida e id."""
         with closing(self._conexion()) as con:

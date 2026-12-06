@@ -104,13 +104,15 @@ class Cola:
 
     def _indexar(self, subida: Subida, temas: list[dict], historias: list[dict], clave: str) -> None:
         """Vectores de los capítulos (se pagan una vez) e índice de búsqueda de las subidas."""
-        if self.almacen.n_vectores(subida.id) == 0:
+        # Si lo guardado no es exactamente lo de ahora (p. ej. capítulos rehechos), se pide de nuevo.
+        ids = [t["id"] for t in temas] + [h["id"] for h in historias]
+        if self.almacen.ids_vectores(subida.id) != set(ids):
             matriz = vectores.pedir_vectores(
                 [vectores.texto_tema(t) for t in temas] + [vectores.texto_historia(h) for h in historias],
                 clave, self.ajustes, enviar=self.enviar_vectores)
-            ids = [(t["id"], "tema") for t in temas] + [(h["id"], "historia") for h in historias]
+            tipos = ["tema"] * len(temas) + ["historia"] * len(historias)
             self.almacen.guardar_vectores(
-                subida.id, [(i, tipo, matriz[n].tobytes()) for n, (i, tipo) in enumerate(ids)],
+                subida.id, [(i, tipo, matriz[n].tobytes()) for n, (i, tipo) in enumerate(zip(ids, tipos))],
                 self.ajustes.modelo_embeddings)
         vectores.reconstruir_indice(self.ajustes, self.almacen)
         if self.al_indexar:

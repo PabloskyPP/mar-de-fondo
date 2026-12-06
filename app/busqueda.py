@@ -471,8 +471,6 @@ class Buscador:
     def recargar_subidas(self) -> None:
         """La cola avisa de que hay entrevistas nuevas: el índice se vuelve a leer en la próxima consulta."""
         with self._cerrojo:
-            if self._corpus is not None:
-                self._corpus.recargar_subidas(self._ajustes)
             self._firma_subidas = _SIN_CARGAR
             self._cache.clear()
 
@@ -583,13 +581,18 @@ class Buscador:
         return consulta, tipo, [t.strip() for t in terminos]
 
     def recuperar_candidatos(self, pregunta: str, k_por_indice: int = K_POR_INDICE,
-                             tipo: str = "ambos", terminos: list[str] | None = None) -> dict[str, list[dict]]:
-        """Candidatos de cada índice por separado; SIN umbral automático de aceptación."""
+                             tipo: str = "ambos", terminos: list[str] | None = None,
+                             vector: Any = None) -> dict[str, list[dict]]:
+        """Candidatos de cada índice por separado; SIN umbral automático de aceptación.
+
+        ``vector``: el de la consulta, si ya se calculó (``buscar`` lo hace fuera del cerrojo).
+        """
         indices = self._cargar_indices()
-        self._actualizar_subidas()
-        subidas = self._subidas
+        with self._cerrojo:
+            self._actualizar_subidas()
+            subidas = self._subidas
         terminos = terminos or []
-        v = self._vector(pregunta)
+        v = vector if vector is not None else self._vector(pregunta)
 
         colecciones = []
         if tipo in ("ambos", "temas"):
@@ -638,7 +641,14 @@ class Buscador:
             if clave in self._cache:
                 self._cache.move_to_end(clave)
                 return self._cache[clave]
-            candidatos = self.recuperar_candidatos(consulta, k_por_indice, tipo, terminos)
+        self._cargar_indices()
+        # Vectorizar puede tardar (red): fuera del cerrojo, para no frenar otras consultas ni la recarga.
+        vector = self._vector(consulta)
+        with self._cerrojo:
+            if clave in self._cache:  # otra consulta igual terminó mientras tanto
+                self._cache.move_to_end(clave)
+                return self._cache[clave]
+            candidatos = self.recuperar_candidatos(consulta, k_por_indice, tipo, terminos, vector)
             elegidos, rechazados = seleccionar_fragmentos(candidatos, max_fragmentos=None)
             resultado = {
                 "consulta": consulta, "terminos_obligatorios": terminos,

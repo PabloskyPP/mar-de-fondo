@@ -7,8 +7,7 @@ import pytest
 from app.config import RAIZ
 from app.proceso import scribe
 from app.proceso.audio import ErrorProceso
-from tests.conftest import EMAIL, entrar, requiere_ffmpeg
-from tests.test_vectores import Enviar
+from tests.conftest import EMAIL, Enviar, entrar, requiere_ffmpeg
 
 SCRIBE = json.loads((RAIZ / "tests/datos/segmentacion/scribe_pilar.json").read_text(encoding="utf-8"))
 CLAVES = {"elevenlabs": "sk_eleven_1234ABCD", "openrouter": "sk-or-v1-abcdWXYZ"}
@@ -457,3 +456,15 @@ def test_sin_saldo_da_error_y_reintentar_lo_completa(tmp_path, video_corto):
         c2.app.state.cola.procesar_pendientes()
         assert _subida(c2).estado == "categorizado"
         assert len(c2.app.state.almacen.vectores()) == 2
+
+
+@requiere_ffmpeg
+def test_vectores_de_otros_ids_se_piden_de_nuevo(tmp_path, video_corto):
+    with _cliente(tmp_path, Falso(), _SegmentadorConTema()) as c:
+        _subir(c, video_corto)
+        s = _subida(c)
+        a = c.app.state.almacen
+        a.guardar_vectores(s.id, [("Viejo_seg01", "tema", b"\0" * 4096)], "m")   # de capítulos anteriores
+        c.app.state.cola.procesar_pendientes()
+        assert _subida(c).estado == "categorizado"
+        assert a.ids_vectores(s.id) == {"Maria_Prueba_seg01", "Maria_Prueba_hist01"}

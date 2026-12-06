@@ -14,37 +14,7 @@ from app.busqueda import ErrorBusqueda
 from app.config import Ajustes
 from app.proceso.audio import ErrorProceso
 from app.subidas import Almacen
-
-
-def vector_de(texto: str, dim: int = 1024):
-    semilla = int(hashlib.sha256(texto.encode()).hexdigest()[:8], 16)
-    v = np.random.default_rng(semilla).standard_normal(dim).astype("float32")
-    return v / np.linalg.norm(v)
-
-
-class Respuesta:
-    def __init__(self, codigo=200, datos=None, texto=""):
-        self.status_code, self._datos, self.text = codigo, datos, texto
-
-    def json(self):
-        return self._datos
-
-
-class Enviar:
-    """Sustituto de httpx.post: guarda las llamadas y devuelve un vector por texto."""
-
-    def __init__(self, dim=1024, codigo=200):
-        self.llamadas, self.dim, self.codigo = [], dim, codigo
-
-    def __call__(self, url, **kw):
-        self.llamadas.append((url, kw))
-        if self.codigo != 200:
-            return Respuesta(self.codigo, texto="x")
-        textos = kw["json"]["input"]
-        # sin ordenar a propósito: la respuesta lleva «index»
-        datos = [{"index": i, "embedding": (vector_de(t, self.dim) * 3).tolist()}
-                 for i, t in enumerate(textos)]
-        return Respuesta(datos={"data": list(reversed(datos))})
+from tests.conftest import Enviar, Respuesta, vector_de
 
 
 def _ajustes(tmp_path, **kw):
@@ -92,6 +62,20 @@ def test_dimension_distinta_es_error(tmp_path):
         vz.pedir_vectores(["a"], "k", _ajustes(tmp_path), enviar=Enviar(dim=1023))
 
 
+def test_indices_repetidos_o_incompletos_son_error(tmp_path):
+    def duplicados(url, **kw):
+        v = vector_de("a").tolist()
+        return Respuesta(datos={"data": [{"index": 0, "embedding": v}, {"index": 0, "embedding": v}]})
+
+    def salteados(url, **kw):
+        v = vector_de("a").tolist()
+        return Respuesta(datos={"data": [{"index": 1, "embedding": v}, {"index": 2, "embedding": v}]})
+
+    for enviar in (duplicados, salteados):
+        with pytest.raises(ErrorProceso, match="^OpenRouter devolvió vectores no válidos$"):
+            vz.pedir_vectores(["a", "b"], "k", _ajustes(tmp_path), enviar=enviar)
+
+
 def test_vectores_no_finitos_o_respuesta_rara_es_error(tmp_path):
     def con_nan(url, **kw):
         return Respuesta(datos={"data": [{"index": 0, "embedding": [float("nan")] * 1024}]})
@@ -137,6 +121,7 @@ def test_codificador_openrouter(tmp_path, monkeypatch):
     v = cod("consulta")
     assert v.shape == (1024,) and np.allclose(v, vector_de("consulta"), atol=1e-5)
     assert env.llamadas[0][1]["headers"]["Authorization"] == "Bearer sk-or-servidor"
+    assert env.llamadas[0][1]["timeout"] == 20  # una consulta no espera lo que un lote
 
 
 def test_codificador_sin_clave(tmp_path):

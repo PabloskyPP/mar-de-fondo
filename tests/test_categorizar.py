@@ -16,8 +16,7 @@ from app.proceso.categorizar import (
     resolver,
     segmentador_openrouter,
 )
-from tests.test_vectores import Enviar
-from tests.conftest import EMAIL, entrar, requiere_ffmpeg
+from tests.conftest import EMAIL, Enviar, entrar, requiere_ffmpeg
 
 DATOS = RAIZ / "tests" / "datos" / "segmentacion"
 ID = "Pilar_Barrientos_Conde_02_2"
