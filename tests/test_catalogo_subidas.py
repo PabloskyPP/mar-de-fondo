@@ -83,3 +83,35 @@ def test_la_demo_manda_en_un_conflicto(ajustes: Ajustes):
     anadir_capitulos(ajustes, demo.interview_id, [t], [], {})
     e = cargar_catalogo(ajustes).obtener(demo.interview_id)
     assert e.persona == demo.persona and "Intruso" not in [c.titulo for c in e.capitulos]
+
+
+def test_subida_con_prefijo_de_la_demo_usa_su_transcripcion(ajustes: Ajustes):
+    from app.catalogo import buscar_transcripcion
+    demo = [e.interview_id for e in cargar_catalogo(ajustes).todas() if e.interview_id.startswith("Pilar")][0]
+    propia = ruta_transcripcion(ajustes, f"{demo}_Lopez")
+    propia.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(SCRIBE, propia)
+    assert buscar_transcripcion(ajustes, f"{demo}_Lopez") == propia
+    assert buscar_transcripcion(ajustes, demo).parent == ajustes.transcripciones_ruta
+
+
+def test_registrar_video_desde_dos_hilos_no_pierde_datos(ajustes: Ajustes):
+    import json
+    import threading
+
+    def trabajo(prefijo: str):
+        for i in range(50):
+            registrar_video(ajustes, f"{prefijo}{i}", "P", "v.mov")
+
+    hilos = [threading.Thread(target=trabajo, args=(p,)) for p in ("a", "b")]
+    [h.start() for h in hilos]
+    [h.join() for h in hilos]
+    ids = json.loads((ajustes.subidas_ruta / "video_mapping.json").read_text())["interviews"]
+    assert len(ids) == 100
+
+
+def test_temas_que_no_son_lista_se_tratan_como_vacios(ajustes: Ajustes):
+    from app.jsonatomico import escribir_json
+    escribir_json(ajustes.subidas_ruta / "temas.json", {"raro": 1})
+    anadir_capitulos(ajustes, ID, [_tema("1", 0, 20)], [], {})
+    assert len(cargar_catalogo(ajustes).obtener(ID).capitulos) == 1

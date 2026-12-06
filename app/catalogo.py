@@ -385,6 +385,11 @@ def buscar_transcripcion(ajustes: Ajustes, interview_id: str) -> Path | None:
             if ruta:
                 return ruta
 
+        # Un fichero exacto de las subidas gana a una coincidencia por prefijo.
+        propia = _buscar_en(ajustes.subidas_ruta / "transcripciones", f"{interview_id}.json")
+        if propia:
+            return propia
+
         objetivo = _normalizar_nombre(interview_id)
         candidatos = []
         for hijo in sorted(carpeta.glob("*.json")):
