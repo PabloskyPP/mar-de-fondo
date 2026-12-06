@@ -40,6 +40,15 @@ def test_entrar_y_salir(cliente_panel):
     assert cliente_panel.get("/panel", follow_redirects=False).status_code == 303
 
 
+@pytest.mark.parametrize("segura", [True, False])
+def test_cookie_de_sesion_segura_configurable(tmp_path, segura):
+    with cliente_con_cuenta(tmp_path, cookie_segura=segura) as c:
+        r = c.post("/panel/entrar", data={"email": "agus@example.org", "contrasena": "contrasena-larga"},
+                   follow_redirects=False)
+        cookie = r.headers["set-cookie"]
+        assert ("secure" in cookie.lower().split("; ")) is segura
+
+
 def test_claves_se_ven_enmascaradas(cliente_panel):
     entrar(cliente_panel)
     cliente_panel.post("/panel/claves", data=CLAVES)

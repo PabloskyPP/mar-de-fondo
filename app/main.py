@@ -335,7 +335,7 @@ def crear_app(
 
     if ajustes.secreto:
         app.add_middleware(SessionMiddleware, secret_key=ajustes.secreto, session_cookie="mdf_sesion",
-                           https_only=False, same_site="lax")
+                           https_only=ajustes.cookie_segura, same_site="lax")
     app.state.almacen = Almacen(ajustes.subidas_ruta / "subidas.db", ajustes.secreto)
     app.state.cola = None  # la crea el lifespan
 

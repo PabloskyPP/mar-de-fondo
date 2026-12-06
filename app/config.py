@@ -85,6 +85,8 @@ class Ajustes(BaseSettings):
     subidas_dir: Path = Path("datos/subidas")
     # Frase larga con la que se cifran las claves guardadas.
     secreto: str = ""
+    # true detrás de https (la cookie de sesión solo viaja por conexión segura).
+    cookie_segura: bool = False
     modelo_segmentacion: str = "anthropic/claude-sonnet-5.5"
     elevenlabs_url: str = "https://api.elevenlabs.io/v1/speech-to-text"
     openrouter_url: str = "https://eu.openrouter.ai/api/v1"
