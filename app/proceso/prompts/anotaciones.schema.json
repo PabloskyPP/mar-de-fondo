@@ -1,0 +1,60 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["segments", "stories", "entities", "transcription_notes"],
+  "properties": {
+    "segments": {
+      "type": "array",
+      "description": "Tramos tematicos contiguos, de la primera a la ultima frase hablada.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["from", "to", "title", "summary"],
+        "properties": {
+          "from": {"type": "integer", "description": "Id de la primera frase del tramo."},
+          "to": {"type": "integer", "description": "Id de la ultima frase del tramo (>= from)."},
+          "title": {"type": "string", "description": "Titulo corto en gallego."},
+          "summary": {"type": "string", "description": "Resumen en gallego, ceñido a lo que dice la entrevistada."}
+        }
+      }
+    },
+    "stories": {
+      "type": "array",
+      "description": "Relatos concretos; las fuentes pueden ser rangos discontinuos.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["title", "summary", "sources", "people", "places", "approx_date", "themes", "confidence"],
+        "properties": {
+          "title": {"type": "string"},
+          "summary": {"type": "string"},
+          "sources": {
+            "type": "array",
+            "description": "Rangos [desde, hasta] de frases (ids), inclusivos.",
+            "items": {"type": "array", "items": {"type": "integer"}}
+          },
+          "people": {"type": "array", "items": {"type": "string"}},
+          "places": {"type": "array", "items": {"type": "string"}},
+          "approx_date": {"type": ["string", "null"], "description": "Fecha o epoca aproximada tal como la dice la entrevistada, o null."},
+          "themes": {"type": "array", "items": {"type": "string"}},
+          "confidence": {"type": ["string", "null"], "description": "null salvo que la transcripcion sea poco fiable: entonces 'baixa: <motivo>'."}
+        }
+      }
+    },
+    "entities": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "type", "sentences", "note"],
+        "properties": {
+          "name": {"type": "string", "description": "Texto LITERAL tal como aparece en las frases citadas."},
+          "type": {"type": "string", "description": "persoa, lugar, organizacion, obxecto, acontecemento, oficio, obra, tradicion..."},
+          "sentences": {"type": "array", "items": {"type": "integer"}, "description": "Ids de frases donde aparece literalmente."},
+          "note": {"type": ["string", "null"], "description": "null salvo aclaracion; las interpretaciones empiezan por 'Inferencia'."}
+        }
+      }
+    },
+    "transcription_notes": {"type": "array", "items": {"type": "string"}}
+  }
+}

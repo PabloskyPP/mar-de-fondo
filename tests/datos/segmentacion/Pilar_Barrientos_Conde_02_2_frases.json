@@ -1,0 +1,487 @@
+{
+ "interview_id": "Pilar_Barrientos_Conde_02_2",
+ "source_file": "Pilar_Barrientos_Conde_02_2_scribe_v2_wav_glg_forzado_raw.json",
+ "audio_duration_secs": 447.04,
+ "sentences": [
+  {
+   "id": 1,
+   "start": 0.06,
+   "end": 15.42,
+   "text": "[música suave de fondo]"
+  },
+  {
+   "id": 2,
+   "start": 15.48,
+   "end": 19.24,
+   "text": "Pola mañán, a levantarse, desayuno, pa escuela."
+  },
+  {
+   "id": 3,
+   "start": 20.26,
+   "end": 22.34,
+   "text": "E despois viñas a casa, comer."
+  },
+  {
+   "id": 4,
+   "start": 23.28,
+   "end": 28.5,
+   "text": "Tamén había escuela para as-- tiñamos a escuela de palillo, que era na Falaxe."
+  },
+  {
+   "id": 5,
+   "start": 29.84,
+   "end": 36.16,
+   "text": "Había moitas nenas, e así nuns caballetes, tiñan, eh, uns caballetes sentadas nunha silla."
+  },
+  {
+   "id": 6,
+   "start": 37.22,
+   "end": 39.68,
+   "text": "E tiñamos unha profesora que nos ensiñaba."
+  },
+  {
+   "id": 7,
+   "start": 40.64,
+   "end": 43.62,
+   "text": "E dábame los alfileres, os fíos, palillos."
+  },
+  {
+   "id": 8,
+   "start": 44.28,
+   "end": 45.44,
+   "text": "Ademais, ainda nos daba a merenda."
+  },
+  {
+   "id": 9,
+   "start": 51.8,
+   "end": 59.46,
+   "text": "Había unha profesora que che ensiñaba, ou a chamabas ou xa viña ela pola, por alí polas mesas, e así."
+  },
+  {
+   "id": 10,
+   "start": 65.56,
+   "end": 66.66,
+   "text": "Tamén, eh, baile."
+  },
+  {
+   "id": 11,
+   "start": 67.52,
+   "end": 69.84,
+   "text": "Xa lle ogo, acórdome tamén de ir pa, pa praia."
+  },
+  {
+   "id": 12,
+   "start": 70.64,
+   "end": 74.98,
+   "text": "Así, ensiñábanos a, a baile, xa lle ogo, algo."
+  },
+  {
+   "id": 13,
+   "start": 75.48,
+   "end": 76.14,
+   "text": "E a cantar."
+  },
+  {
+   "id": 14,
+   "start": 82.56,
+   "end": 90.54,
+   "text": "Xuntabámonos e tiñamos o que íamos facer, además de paso, despois quedábamos, para ir xogar ou o que fora."
+  },
+  {
+   "id": 15,
+   "start": 97.42,
+   "end": 106.18,
+   "text": "Pois as cousas que, de nosas, pois cando xogábamos, que non-- xogabamos, además non tiñamos nada."
+  },
+  {
+   "id": 16,
+   "start": 106.78,
+   "end": 109.38,
+   "text": "A cuerda, a goma, a semana."
+  },
+  {
+   "id": 17,
+   "start": 110.24,
+   "end": 110.86,
+   "text": "Eso todo."
+  },
+  {
+   "id": 18,
+   "start": 111.02,
+   "end": 117.92,
+   "text": "Está moi bonito, nunca estabas-- non é como agora, que teñen que estar, eh, así con eses xoguetes caros e todo."
+  },
+  {
+   "id": 19,
+   "start": 118.32,
+   "end": 119.3,
+   "text": "Era moi bonito."
+  },
+  {
+   "id": 20,
+   "start": 119.34,
+   "end": 124.74,
+   "text": "Nós os que xogábamos así na, na portas das, das veciñas."
+  },
+  {
+   "id": 21,
+   "start": 125.28,
+   "end": 126.8,
+   "text": "Íamos pa casa dos veciños."
+  },
+  {
+   "id": 22,
+   "start": 127.1,
+   "end": 127.86,
+   "text": "Así, iso todo."
+  },
+  {
+   "id": 23,
+   "start": 134.28,
+   "end": 139.36,
+   "text": "Bueno, pois así como, como antes, que se, nin se cerraban as portas."
+  },
+  {
+   "id": 24,
+   "start": 139.44,
+   "end": 141.44,
+   "text": "Ibas pa casa da túa veciña como se fora a tua."
+  },
+  {
+   "id": 25,
+   "start": 147.76,
+   "end": 148.62,
+   "text": "Con seis anos."
+  },
+  {
+   "id": 26,
+   "start": 154.32,
+   "end": 159.9,
+   "text": "Non, a min nunca me obrigaron, pero, a ver, tamén a escuela té-tele a idade de ir, e vas."
+  },
+  {
+   "id": 27,
+   "start": 160.56,
+   "end": 162.5,
+   "text": "Non che obriga, pero sabes que tes que ir."
+  },
+  {
+   "id": 28,
+   "start": 163.48,
+   "end": 163.7,
+   "text": "Eso."
+  },
+  {
+   "id": 29,
+   "start": 163.98,
+   "end": 165.54,
+   "text": "Bueno, a min o palillo gustoume sempre."
+  },
+  {
+   "id": 30,
+   "start": 172.72,
+   "end": 174.6,
+   "text": "A aprender si, agora, pa vender non."
+  },
+  {
+   "id": 31,
+   "start": 181.82,
+   "end": 183.92,
+   "text": "Eu traballaba na casa."
+  },
+  {
+   "id": 32,
+   "start": 185.34,
+   "end": 190.06,
+   "text": "Bueno, pero eu donde me crie, na casa duns tíos, tiñan unha taberna."
+  },
+  {
+   "id": 33,
+   "start": 190.4,
+   "end": 191.58,
+   "text": "Daquela non había auga."
+  },
+  {
+   "id": 34,
+   "start": 192.62,
+   "end": 194.84,
+   "text": "Había nas fontes públicas, pero pouquiño."
+  },
+  {
+   "id": 35,
+   "start": 196.22,
+   "end": 199.22,
+   "text": "Había que encher os depósitos de, na casa, de auga."
+  },
+  {
+   "id": 36,
+   "start": 200.26,
+   "end": 205.08,
+   "text": "E había que ir a lavar ao río, que non había lavadoras."
+  },
+  {
+   "id": 37,
+   "start": 206.2,
+   "end": 206.58,
+   "text": "Que xa é,"
+  },
+  {
+   "id": 38,
+   "start": 206.74,
+   "end": 207.56,
+   "text": "[ri]"
+  },
+  {
+   "id": 39,
+   "start": 207.62,
+   "end": 208.46,
+   "text": "xa é traballo."
+  },
+  {
+   "id": 40,
+   "start": 214.38,
+   "end": 215.62,
+   "text": "Dábannos alí a merenda."
+  },
+  {
+   "id": 41,
+   "start": 216.9,
+   "end": 221.46,
+   "text": "Despois tamén, se che, como che dixen antes, ensiñábanos a algo de baile."
+  },
+  {
+   "id": 42,
+   "start": 222.38,
+   "end": 224.32,
+   "text": "Non era todo palillar, tamén había..."
+  },
+  {
+   "id": 43,
+   "start": 230.8,
+   "end": 234.36,
+   "text": "Pois non sei, ao mellor dúas, tres horas, pero non, non sei dicirte."
+  },
+  {
+   "id": 44,
+   "start": 239.86,
+   "end": 242.06,
+   "text": "Eh, sentados así nunha banqueta."
+  },
+  {
+   "id": 45,
+   "start": 242.44,
+   "end": 245.84,
+   "text": "Había como uns caballetes, así cadrados, e todos na volta."
+  },
+  {
+   "id": 46,
+   "start": 253.44,
+   "end": 258.26,
+   "text": "De rapaza xa grande, cando, daquelas amigas que salías."
+  },
+  {
+   "id": 47,
+   "start": 259.02,
+   "end": 262.04,
+   "text": "Eh, que íbamos, aquí había cine, íamos ao cine."
+  },
+  {
+   "id": 48,
+   "start": 262.5,
+   "end": 266.64,
+   "text": "Antes do cine poñíanche discos, bailábamos."
+  },
+  {
+   "id": 49,
+   "start": 267.74,
+   "end": 268.2,
+   "text": "Moi ben."
+  },
+  {
+   "id": 50,
+   "start": 275.3,
+   "end": 276.8,
+   "text": "En case todo, mellor agora."
+  },
+  {
+   "id": 51,
+   "start": 277.46,
+   "end": 288.9,
+   "text": "Agora, a ver, cousas de antes, por exemplo, dos xogos, de, así de, mmm, de estarmos xuntas, eh, porque agora non, agora é moi distinto."
+  },
+  {
+   "id": 52,
+   "start": 290.5,
+   "end": 291.58,
+   "text": "E despois do resto..."
+  },
+  {
+   "id": 53,
+   "start": 298.22,
+   "end": 303.78,
+   "text": "Pois pa min é unha distracción, estou, relájome moito co aquel."
+  },
+  {
+   "id": 54,
+   "start": 303.78,
+   "end": 304.94,
+   "text": "[bufa]"
+  },
+  {
+   "id": 55,
+   "start": 304.96,
+   "end": 308.94,
+   "text": "Posiblemente perda de, deixe de facer cousas na casa por coller a almoada."
+  },
+  {
+   "id": 56,
+   "start": 309.42,
+   "end": 311.24,
+   "text": "Teño moito, si, gústame moito."
+  },
+  {
+   "id": 57,
+   "start": 311.94,
+   "end": 315.62,
+   "text": "E vexo un encaixe, así, o que sexa, inde que sexa unha revista, e párome."
+  },
+  {
+   "id": 58,
+   "start": 316.26,
+   "end": 318.76,
+   "text": "Párome que me, que me gusta, si."
+  },
+  {
+   "id": 59,
+   "start": 324.56,
+   "end": 327.12,
+   "text": "Pois, eh, íncheche o peito."
+  },
+  {
+   "id": 60,
+   "start": 327.14,
+   "end": 334.04,
+   "text": "[ri]"
+  },
+  {
+   "id": 61,
+   "start": 334.06,
+   "end": 339.8,
+   "text": "Pa que non se perda, debería de haber axudas, uns cursiños, e que existan."
+  },
+  {
+   "id": 62,
+   "start": 345.68,
+   "end": 349.68,
+   "text": "Hai unha, unha cousa moi bonita, eh, feita a man."
+  },
+  {
+   "id": 63,
+   "start": 349.84,
+   "end": 352.94,
+   "text": "Bueno, feita a man, moitas cousas, pero o palillo penso que é o máis bonito."
+  },
+  {
+   "id": 64,
+   "start": 359.28,
+   "end": 366.5,
+   "text": "Innovando, unha axuda, si, pa poder, eh, poñerlle frente a cousas, pa poder seguir."
+  },
+  {
+   "id": 65,
+   "start": 372.96,
+   "end": 374.42,
+   "text": "Pa min xa che digo, é un relax."
+  },
+  {
+   "id": 66,
+   "start": 374.46,
+   "end": 375.28,
+   "text": "Pa min é un relax."
+  },
+  {
+   "id": 67,
+   "start": 382.62,
+   "end": 383.8,
+   "text": "Bueno, a min gústame."
+  },
+  {
+   "id": 68,
+   "start": 384.72,
+   "end": 388.92,
+   "text": "O máis duro, pois será empezar por decidir algo."
+  },
+  {
+   "id": 69,
+   "start": 394.88,
+   "end": 396.18,
+   "text": "É máis bonito cando rematas,"
+  },
+  {
+   "id": 70,
+   "start": 396.2,
+   "end": 396.32,
+   "text": "[ri]"
+  },
+  {
+   "id": 71,
+   "start": 396.34,
+   "end": 397.3,
+   "text": "ter a prenda feita."
+  },
+  {
+   "id": 72,
+   "start": 403.2,
+   "end": 404.54,
+   "text": "Dun encaixe, que non se recoñece."
+  },
+  {
+   "id": 73,
+   "start": 404.88,
+   "end": 410.74,
+   "text": "Non se recoñece as horas que leva ou..."
+  },
+  {
+   "id": 74,
+   "start": 411.68,
+   "end": 414.92,
+   "text": "Además, queiras que non, a espalda, estar tanto tempo sentada."
+  },
+  {
+   "id": 75,
+   "start": 421.96,
+   "end": 422.9,
+   "text": "Que se sepa todo."
+  },
+  {
+   "id": 76,
+   "start": 423.94,
+   "end": 425.2,
+   "text": "Dun encaixe, estamos falando."
+  },
+  {
+   "id": 77,
+   "start": 425.76,
+   "end": 428.58,
+   "text": "Pois que se sepa todo, o custoso que é."
+  },
+  {
+   "id": 78,
+   "start": 429.94,
+   "end": 433.24,
+   "text": "Más ben o traballo que, que dá, as horas que ten."
+  },
+  {
+   "id": 79,
+   "start": 435.54,
+   "end": 437.92,
+   "text": "E que non lle, a xente que non lle parece que é caro, porque non é."
+  },
+  {
+   "id": 80,
+   "start": 437.92,
+   "end": 447.0,
+   "text": "[música suave]"
+  }
+ ]
+}

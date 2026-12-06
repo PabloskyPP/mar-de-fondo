@@ -1,0 +1,45 @@
+{
+ "segments": [
+  {"from": 2, "to": 13, "title": "A escola de palillo da Falaxe",
+   "summary": "Pola mañá ía á escola e comía na casa. Ademais acudía a unha escola de palillo «na Falaxe», con moitas nenas sentadas arredor duns cabaletes. Unha profesora ensinaba e dáballes alfinetes, fíos, palillos e a merenda. Tamén lles ensinaban baile e a cantar."},
+  {"from": 14, "to": 24, "title": "Xogos e vida entre veciñas",
+   "summary": "Xuntábanse para xogar sen xoguetes: a corda, a goma, «a semana». Xogaban nas portas das veciñas; as portas non se pechaban e entrábase na casa da veciña coma na propia. Contrapono aos xoguetes caros de agora."},
+  {"from": 25, "to": 30, "title": "Comezar con seis anos e o gusto polo palillo",
+   "summary": "Empezou con seis anos. Nunca a obrigaron, pero «sabes que tes que ir». O palillo gustoulle sempre: para aprender si, para vender non."},
+  {"from": 31, "to": 39, "title": "Traballo na casa dos tíos",
+   "summary": "Traballaba na casa. Criouse na casa duns tíos que tiñan unha taberna. Non había auga corrente: só fontes públicas con pouca auga, había que encher os depósitos da casa e ir lavar ao río porque non había lavadoras."},
+  {"from": 40, "to": 45, "title": "Como era a escola de palillo",
+   "summary": "Volve sobre a escola: dábanlles a merenda e algo de baile, non todo era palillar. Calcula que estaban dúas ou tres horas, aínda que non o sabe con certeza. Sentábanse en banquetas arredor duns cabaletes cadrados."},
+  {"from": 46, "to": 52, "title": "Mocidade: cine e baile",
+   "summary": "De moza saía coas amigas ao cine do pobo; antes da película poñían discos e bailaban. Agora case todo é mellor, pero bota de menos os xogos e o estar xuntas."},
+  {"from": 53, "to": 60, "title": "Que é o palillo para ela hoxe",
+   "summary": "É unha distracción que a relaxa moito; ás veces deixa cousas da casa por coller a almofada. Cando ve un encaixe, aínda que sexa nunha revista, párase a miralo. Énchelle o peito."},
+  {"from": 61, "to": 66, "title": "Como evitar que se perda",
+   "summary": "Para que non se perda debería haber axudas e cursiños. Considera o palillo o máis bonito do feito a man e pide axudas para innovar e poder seguir. Para ela é un relax."},
+  {"from": 67, "to": 79, "title": "O duro e o que non se ve do encaixe",
+   "summary": "O máis duro é comezar e decidir que facer; o máis bonito, rematar a prenda. Non se recoñecen as horas que leva un encaixe nin o dano nas costas por estar tanto tempo sentada. Quere que se saiba o custoso que é: un encaixe non é caro."}
+ ],
+ "stories": [
+  {"title": "A escola de palillo da Falaxe",
+   "summary": "De nena, despois da escola, ía a unha escola de palillo onde unha profesora as ensinaba sentadas arredor de cabaletes, dáballes o material e a merenda e ensináballes tamén baile e canto.",
+   "sources": [[4, 13], [40, 45]], "people": [], "places": ["Falaxe"], "approx_date": null,
+   "themes": ["escola de palillo", "infancia", "baile"]},
+  {"title": "Xogos nas portas das veciñas",
+   "summary": "As nenas xogaban á corda e á goma nas portas das veciñas, nun barrio coas portas sempre abertas.",
+   "sources": [[14, 24]], "people": [], "places": [], "approx_date": null,
+   "themes": ["infancia", "xogos", "veciñanza"]},
+  {"title": "Acarrexar auga e lavar no río",
+   "summary": "Na casa dos tíos, sen auga corrente, había que encher depósitos nas fontes públicas e ir lavar a roupa ao río.",
+   "sources": [[32, 39]], "people": [], "places": [], "approx_date": null,
+   "themes": ["traballo doméstico", "auga", "lavar no río"]},
+  {"title": "Cine e baile de mocidade",
+   "summary": "De moza ía coas amigas ao cine; antes da película poñían discos e bailaban.",
+   "sources": [[46, 49]], "people": [], "places": [], "approx_date": null,
+   "themes": ["mocidade", "lecer", "baile"]}
+ ],
+ "entities": [
+  {"name": "Falaxe", "type": "lugar_ou_organizacion", "sentences": [4],
+   "note": "Inferencia (non literal): probablemente sexa a Falange (Sección Feminina), que tiña escolas de palillo con merenda e baile segundo outras entrevistas da serie."}
+ ],
+ "transcription_notes": ["Só se oen as respostas da entrevistada; as preguntas están cortadas na edición."]
+}
