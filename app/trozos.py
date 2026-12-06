@@ -21,7 +21,13 @@ from .config import Ajustes
 CADUCIDAD = 24 * 3600
 # token_urlsafe(24) da 32 caracteres del alfabeto urlsafe: nada más puede formar una ruta.
 _TOKEN = re.compile(r"[A-Za-z0-9_-]{32}")
-_cerrojo = threading.Lock()
+_cerrojo = threading.Lock()  # meta.json y el diccionario de cerrojos
+_cerrojos: dict[str, threading.Lock] = {}  # uno por token: serializa leer-comprobar-escribir
+
+
+def _cerrojo_de(token: str) -> threading.Lock:
+    with _cerrojo:
+        return _cerrojos.setdefault(token, threading.Lock())
 
 
 def _raiz(ajustes: Ajustes) -> Path:
@@ -45,7 +51,7 @@ def _guardar(carpeta: Path, meta: dict) -> None:
     os.replace(tmp, carpeta / "meta.json")
 
 
-def _borrar_caducadas(ajustes: Ajustes) -> None:
+def limpiar_caducadas(ajustes: Ajustes) -> None:
     raiz = _raiz(ajustes)
     if not raiz.is_dir():
         return
@@ -62,14 +68,14 @@ def _borrar_caducadas(ajustes: Ajustes) -> None:
 
 def iniciar(ajustes: Ajustes, usuario_id: int, persona: str, idioma: str,
             interview_id: str, ext: str, tamano: int) -> str:
-    _borrar_caducadas(ajustes)
+    limpiar_caducadas(ajustes)
     token = secrets.token_urlsafe(24)
     carpeta = _raiz(ajustes) / token
     carpeta.mkdir(parents=True)
     (carpeta / "video.parcial").touch()
     meta = {"usuario_id": usuario_id, "persona": persona, "idioma": idioma,
             "interview_id": interview_id, "ext": ext, "tamano": tamano,
-            "recibidos": 0, "creado": time.time()}
+            "trozo": ajustes.trozo_bytes, "recibidos": 0, "creado": time.time()}
     with _cerrojo:
         _guardar(carpeta, meta)
     return token
@@ -89,11 +95,17 @@ def estado(ajustes: Ajustes, token: str, usuario_id: int) -> dict | None:
 
 def anadir_trozo(ajustes: Ajustes, token: str, usuario_id: int, n: int,
                  datos: Iterable[bytes] | bytes) -> int:
+    with _cerrojo_de(token):
+        return _anadir(ajustes, token, usuario_id, n, datos)
+
+
+def _anadir(ajustes: Ajustes, token: str, usuario_id: int, n: int,
+            datos: Iterable[bytes] | bytes) -> int:
     meta = estado(ajustes, token, usuario_id)
     if meta is None:
         raise KeyError(token)
     carpeta = _carpeta(ajustes, token)
-    maximo = ajustes.trozo_bytes
+    maximo = meta.get("trozo", ajustes.trozo_bytes)
     inicio = n * maximo
     if n < 0 or inicio > meta["recibidos"]:
         raise ValueError("Falta un trozo anterior")
@@ -125,7 +137,8 @@ def anadir_trozo(ajustes: Ajustes, token: str, usuario_id: int, n: int,
 
 def terminar(ajustes: Ajustes, token: str, usuario_id: int) -> Path:
     """Ruta de ``video.parcial`` si está completo; quien llama borra la carpeta con ``cancelar``."""
-    meta = estado(ajustes, token, usuario_id)
+    with _cerrojo_de(token):
+        meta = estado(ajustes, token, usuario_id)
     if meta is None:
         raise KeyError(token)
     if meta["recibidos"] != meta["tamano"]:
@@ -134,6 +147,9 @@ def terminar(ajustes: Ajustes, token: str, usuario_id: int) -> Path:
 
 
 def cancelar(ajustes: Ajustes, token: str, usuario_id: int) -> None:
-    if estado(ajustes, token, usuario_id) is None:
-        return
-    shutil.rmtree(_carpeta(ajustes, token), ignore_errors=True)
+    with _cerrojo_de(token):
+        if estado(ajustes, token, usuario_id) is None:
+            return
+        shutil.rmtree(_carpeta(ajustes, token), ignore_errors=True)
+    with _cerrojo:
+        _cerrojos.pop(token, None)

@@ -297,6 +297,8 @@ def crear_router(ajustes: Ajustes) -> APIRouter:
             return fallo(f"El vídeo pasa de {tamano_legible(ajustes.max_subida_bytes)}")
         carpeta = ajustes.subidas_ruta / "videos"
         carpeta.mkdir(parents=True, exist_ok=True)
+        # Primero se libera lo caducado: puede ser lo que ocupa el espacio que falta.
+        await run_in_threadpool(trozos.limpiar_caducadas, ajustes)
         if shutil.disk_usage(carpeta).free < ajustes.min_libre_bytes + tamano:
             return fallo("No queda espacio en el servidor")
         if (carpeta / f"{interview_id}{extension}").exists():

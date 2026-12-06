@@ -10,7 +10,25 @@ function planTrozos(tamano, trozo) {
   }
   return plan;
 }
-if (typeof module !== "undefined") module.exports = { planTrozos: planTrozos };
+
+// Qué hacer con una respuesta, mirando antes el código que el cuerpo (Cloudflare contesta
+// con HTML en un 502, 524 o 413). tipo: "ok", "reintentable", "definitivo" o "sesion".
+function clasificarRespuesta(status, redirigida, url) {
+  "use strict";
+  if (redirigida || /\/panel\/entrar\/?(\?.*)?$/.test(url || "")) {
+    return { tipo: "sesion", mensaje: "Se ha cerrado la sesión. Vuelve a entrar y repite la subida." };
+  }
+  if (status === 413) {
+    return { tipo: "definitivo",
+             mensaje: "El servidor rechazó el trozo por tamaño; avisa al equipo técnico" };
+  }
+  if (status >= 500 || status === 408 || status === 429) {
+    return { tipo: "reintentable", mensaje: "El servidor no responde ahora mismo (código " + status + ")" };
+  }
+  if (status >= 200 && status < 300) return { tipo: "ok", mensaje: "" };
+  return { tipo: "definitivo", mensaje: "Error del servidor (código " + status + ")" };
+}
+if (typeof module !== "undefined") module.exports = { planTrozos: planTrozos, clasificarRespuesta: clasificarRespuesta };
 
 // Repinta la tabla de subidas cada 5 s sin recargar la página.
 (function () {
@@ -101,22 +119,26 @@ if (typeof module !== "undefined") module.exports = { planTrozos: planTrozos };
     texto.textContent = "Subiendo… " + pct + " %";
   }
 
-  // Respuesta JSON del servidor; si no lo es (p. ej. la sesión caducó), error claro.
-  function leerJson(r) {
-    return r.json().then(function (d) { return { r: r, d: d }; }, function () {
-      var e = new Error("Se ha cerrado la sesión. Vuelve a entrar y repite la subida.");
-      e.definitivo = true;
-      throw e;
-    });
-  }
-
   function pedir(url, opciones) {
-    return fetch(url, Object.assign({ credentials: "same-origin" }, opciones)).then(leerJson).then(function (x) {
-      if (x.r.ok) return x.d;
-      var e = new Error((x.d && x.d.error) || "Error del servidor");
-      e.definitivo = x.r.status < 500; // un 4xx no mejora reintentando
-      e.estado = x.r.status;
-      throw e;
+    return fetch(url, Object.assign({ credentials: "same-origin" }, opciones)).then(function (r) {
+      var c = clasificarRespuesta(r.status, r.redirected, r.url);
+      var falla = function (mensaje, definitivo) {
+        var e = new Error(mensaje);
+        e.definitivo = definitivo;
+        e.estado = r.status;
+        return e;
+      };
+      if (c.tipo === "sesion") throw falla(c.mensaje, true);
+      if (c.tipo === "reintentable" || c.tipo === "definitivo" && r.status === 413) {
+        throw falla(c.mensaje, c.tipo === "definitivo");
+      }
+      return r.json().then(function (d) { return d; }, function () { return null; }).then(function (d) {
+        if (c.tipo === "ok") {
+          if (d === null) throw falla("Respuesta inesperada del servidor", true);
+          return d;
+        }
+        throw falla((d && d.error) || c.mensaje, true);
+      });
     });
   }
 
@@ -165,13 +187,19 @@ if (typeof module !== "undefined") module.exports = { planTrozos: planTrozos };
 
   function empezar() {
     var archivo = form.elements.video.files[0];
-    return pedir("/panel/subidas/iniciar", {
+    var anterior = estado && estado.token;
+    estado = null;
+    // La subida anterior quedó a medias: se libera su carpeta antes de empezar otra.
+    var limpiar = anterior
+      ? fetch("/panel/subidas/" + anterior, { method: "DELETE", credentials: "same-origin" }).catch(function () {})
+      : Promise.resolve();
+    return limpiar.then(function () { return pedir("/panel/subidas/iniciar", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         persona: form.elements.persona.value, idioma: form.elements.idioma.value,
         nombre: archivo.name, tamano: archivo.size,
       }),
-    }).then(function (d) {
+    }); }).then(function (d) {
       estado = { archivo: archivo, token: d.token, trozo: d.trozo_bytes,
                  plan: planTrozos(archivo.size, d.trozo_bytes), recibidos: 0 };
     });
@@ -187,7 +215,19 @@ if (typeof module !== "undefined") module.exports = { planTrozos: planTrozos };
       progreso(estado.recibidos, estado.archivo.size);
       return subirPendientes();
     }).then(terminar).catch(function (e) {
-      if (e.estado === 404 && estado) estado = null; // el servidor ya no la tiene: se empieza de nuevo
+      if (e.estado === 404 && estado && estado.recibidos >= estado.archivo.size) {
+        // Ya estaba todo enviado y el servidor no conoce el token: la respuesta se perdió
+        // y la subida se registró. Se enseña la lista, no un error.
+        estado = null;
+        form.reset();
+        barra.hidden = true;
+        texto.hidden = false;
+        texto.textContent = "La subida ya estaba registrada";
+        reintentar.hidden = true;
+        actualizar();
+        return;
+      }
+      if (e.estado === 404) estado = null; // el servidor ya no la tiene: se empieza de nuevo
       mostrarError(e.message);
       texto.hidden = true;
       // Solo se puede seguir si la subida está empezada y el fallo es de red o del servidor.

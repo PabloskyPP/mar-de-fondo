@@ -1,4 +1,5 @@
 import os
+import threading
 import time
 
 import pytest
@@ -152,7 +153,8 @@ def test_iniciar_sin_claves(tmp_path):
     with cliente_con_cuenta(tmp_path) as cl:
         entrar(cl)
         r = _iniciar(cl)
-        assert r.status_code == 400 and "claves" in r.json()["error"]
+        assert r.status_code == 400
+        assert r.json() == {"error": "Guarda antes tus claves de ElevenLabs y OpenRouter"}
         assert not (cl.app.state.ajustes.subidas_ruta / "videos" / ".trozos").exists()
 
 
@@ -170,6 +172,7 @@ def test_iniciar_persona_repetida_sin_distinguir_mayusculas(c, video_corto):
     assert c.post(f"/panel/subidas/{token}/terminar").status_code == 200
     r = _iniciar(c, persona="ana lopez")
     assert r.status_code == 400 and r.json() == {"error": "Ya existe una entrevista con ese nombre"}
+    assert _carpetas(c) == []
 
 
 def test_mp4_que_no_es_video(c):
@@ -190,3 +193,64 @@ def test_carpetas_viejas_se_borran_al_iniciar(c):
         os.utime(p, (antes, antes))
     nuevo = _iniciar(c, persona="Otra").json()["token"]
     assert [p.name for p in _carpetas(c)] == [nuevo]
+
+
+def test_limite_del_trozo_en_el_flujo(c):
+    ajustes = c.app.state.ajustes
+    token = _iniciar(c, tamano=100_000).json()["token"]
+
+    def mucho():
+        for _ in range(5):
+            yield b"x" * 1500  # 7500 > TROZO, sin que nadie lo haya anunciado
+
+    with pytest.raises(ValueError):
+        trozos.anadir_trozo(ajustes, token, 1, 0, mucho())
+    assert trozos.estado(ajustes, token, 1)["recibidos"] == 0
+    assert (_raiz(c) / ".trozos" / token / "video.parcial").stat().st_size == 0
+
+
+def test_meta_guarda_el_tamano_de_trozo(c):
+    token = _iniciar(c).json()["token"]
+    assert trozos.estado(c.app.state.ajustes, token, 1)["trozo"] == TROZO
+
+
+def test_envios_simultaneos_del_mismo_trozo(c):
+    ajustes = c.app.state.ajustes
+    origen = bytes(range(256)) * 12  # 3072 bytes, un solo trozo
+    token = _iniciar(c, tamano=len(origen)).json()["token"]
+    seguir = threading.Event()
+    empezado = threading.Event()
+
+    def lento():
+        yield origen[:1000]
+        empezado.set()
+        seguir.wait(5)
+        raise ConnectionError("cliente caído")  # la petición vieja muere tarde
+
+    errores = []
+
+    def a():
+        try:
+            trozos.anadir_trozo(ajustes, token, 1, 0, lento())
+        except ConnectionError:
+            pass
+        except Exception as e:  # pragma: no cover
+            errores.append(e)
+
+    def b():
+        try:
+            trozos.anadir_trozo(ajustes, token, 1, 0, origen)
+        except Exception as e:  # pragma: no cover
+            errores.append(e)
+
+    ta, tb = threading.Thread(target=a), threading.Thread(target=b)
+    ta.start()
+    assert empezado.wait(5)
+    tb.start()
+    time.sleep(0.3)  # B reintenta mientras A sigue vivo
+    seguir.set()
+    ta.join(5)
+    tb.join(5)
+    assert errores == []
+    assert (_raiz(c) / ".trozos" / token / "video.parcial").read_bytes() == origen
+    assert trozos.estado(ajustes, token, 1)["recibidos"] == len(origen)
