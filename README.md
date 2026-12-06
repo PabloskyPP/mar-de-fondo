@@ -380,11 +380,11 @@ la primera prueba real (ver abajo) y corregirla si ElevenLabs responde otra cosa
 
 ### Despliegue en el servidor
 
-> **Aviso (decisión pendiente, antes de la primera subida real):** si el panel se sirve a través de
-> Cloudflare (túnel o proxy), Cloudflare rechaza los cuerpos de petición de más de 100 MB (planes
-> Free y Pro) antes de que lleguen a la aplicación, así que los vídeos reales de las entrevistas no
-> se podrán subir por esa vía. Hay que decidir cómo se publica el panel (p. ej. sin pasar por
-> Cloudflare para `/panel/subir`) antes de la primera subida real.
+La subida va por trozos de `MDF_TROZO_BYTES` (64 MB por defecto): el navegador parte el vídeo y el
+servidor lo junta, así que cada petición queda por debajo del límite de 100 MB que Cloudflare impone
+a los cuerpos de petición (túnel o proxy). Los trozos a medias se guardan en `videos/.trozos/` y se
+borran a las 24 h. El formulario sin JavaScript sigue usando `/panel/subir`, solo válido para vídeos
+pequeños.
 
 Plantilla: `despliegue/mar-de-fondo.service`. Pasos para quien despliega (no los hace el código):
 

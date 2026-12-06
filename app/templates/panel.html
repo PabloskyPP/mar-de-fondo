@@ -13,7 +13,7 @@
 
 <section class="bloque">
   <h2>Subir una entrevista</h2>
-  <form method="post" action="/panel/subir" enctype="multipart/form-data" class="filtros">
+  <form id="form-subida" method="post" action="/panel/subir" enctype="multipart/form-data" class="filtros">
     <div class="campo">
       <label for="video">Vídeo (MP4, MOV o MKV)</label>
       <input id="video" name="video" type="file" accept=".mp4,.mov,.mkv,video/*" required>
@@ -29,8 +29,14 @@
         <option value="es" {% if idioma == 'es' %}selected{% endif %}>Castellano</option>
       </select>
     </div>
-    <button class="boton" type="submit">Subir</button>
+    <button id="subida-enviar" class="boton" type="submit">Subir</button>
   </form>
+  <div aria-live="polite">
+    <progress id="subida-progreso" value="0" max="1" hidden></progress>
+    <p id="subida-texto" class="contador" hidden></p>
+    <p id="subida-error" class="aviso-datos panel-error" role="alert" hidden></p>
+    <button id="subida-reintentar" class="boton" type="button" hidden>Reintentar subida</button>
+  </div>
 </section>
 
 <section class="bloque">

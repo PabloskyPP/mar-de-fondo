@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 
 from .config import Ajustes
 from .proceso.audio import es_video
+from . import trozos
 from .subidas import Subida, Usuario, interview_id_de
 
 log = logging.getLogger("mardefondo.panel")
@@ -89,6 +90,53 @@ def crear_router(ajustes: Ajustes) -> APIRouter:
         return pagina(request, "panel_claves.html", {
             "usuario": u, "subidas": [], "mascaras": almacen.mascaras(u.id), "aviso": aviso,
         })
+
+    def validar_datos(request: Request, u: Usuario, persona: str, idioma: str,
+                      nombre_video: str | None) -> tuple[str | None, str, str]:
+        """Comprobaciones comunes de las dos subidas. -> (error, interview_id, extensión)."""
+        if not u.tiene_claves:
+            return "Guarda antes tus claves de ElevenLabs y OpenRouter", "", ""
+        interview_id = interview_id_de(persona)
+        if not interview_id:
+            return "Escribe el nombre de la persona entrevistada", "", ""
+        # Los ficheros se buscan sin distinguir mayúsculas: se compara igual aquí.
+        clave_id = interview_id.casefold()
+        if request.app.state.almacen.existe_interview_id(interview_id) or any(
+                e.interview_id.casefold() == clave_id for e in request.app.state.catalogo.todas()):
+            return "Ya existe una entrevista con ese nombre", "", ""
+        if idioma not in IDIOMAS:
+            return "Elige el idioma de la entrevista", "", ""
+        if not nombre_video:
+            return "Elige un vídeo", "", ""
+        extension = Path(nombre_video).suffix.lower()
+        if extension not in EXTENSIONES:
+            return "Solo se admiten vídeos MP4, MOV o MKV", "", ""
+        return None, interview_id, extension
+
+    async def terminar_desde_parcial(request: Request, u: Usuario, parcial: Path, interview_id: str,
+                                     persona: str, idioma: str, extension: str) -> tuple[Subida | None, str | None]:
+        """Comprueba el vídeo, lo coloca en su sitio, lo registra y avisa a la cola.
+        -> (subida, None) si todo va bien; (None, texto del error) si no (no queda nada a medias).
+        El ``.parcial`` lo borra quien llama."""
+        destino = ajustes.subidas_ruta / "videos" / f"{interview_id}{extension}"
+        if not await run_in_threadpool(es_video, parcial):
+            return None, "El fichero no es un vídeo"
+        try:
+            os.link(parcial, destino)  # atómico: falla si otra petición ya lo ocupó
+        except FileExistsError:
+            return None, "Ya existe una entrevista con ese nombre"
+        try:
+            subida = request.app.state.almacen.crear_subida(u.id, interview_id, persona, idioma, destino.name)
+        except Exception as exc:
+            destino.unlink(missing_ok=True)
+            if not isinstance(exc, ValueError):
+                log.exception("No se pudo registrar la subida")
+                return None, "No se ha podido registrar la subida"
+            return None, "Ya existe una entrevista con ese nombre"
+        cola = getattr(request.app.state, "cola", None)
+        if cola is not None:
+            cola.avisar()
+        return subida, None
 
     @router.get("/entrar")
     async def entrar_form(request: Request):
@@ -189,23 +237,10 @@ def crear_router(ajustes: Ajustes) -> APIRouter:
         idioma = str(form.get("idioma", "gl"))
         archivo = form.get("video")
 
-        if not u.tiene_claves:
-            return rechazo("Guarda antes tus claves de ElevenLabs y OpenRouter")
-        interview_id = interview_id_de(persona)
-        if not interview_id:
-            return rechazo("Escribe el nombre de la persona entrevistada")
-        # Los ficheros se buscan sin distinguir mayúsculas: se compara igual aquí.
-        clave_id = interview_id.casefold()
-        if almacen.existe_interview_id(interview_id) or any(
-                e.interview_id.casefold() == clave_id for e in request.app.state.catalogo.todas()):
-            return rechazo("Ya existe una entrevista con ese nombre")
-        if idioma not in IDIOMAS:
-            return rechazo("Elige el idioma de la entrevista")
-        if archivo is None or not hasattr(archivo, "filename") or not archivo.filename:
-            return rechazo("Elige un vídeo")
-        extension = Path(archivo.filename).suffix.lower()
-        if extension not in EXTENSIONES:
-            return rechazo("Solo se admiten vídeos MP4, MOV o MKV")
+        error, interview_id, extension = validar_datos(
+            request, u, persona, idioma, getattr(archivo, "filename", None))
+        if error:
+            return rechazo(error)
 
         carpeta = ajustes.subidas_ruta / "videos"
         carpeta.mkdir(parents=True, exist_ok=True)
@@ -213,40 +248,134 @@ def crear_router(ajustes: Ajustes) -> APIRouter:
                for d in (carpeta, Path(tempfile.gettempdir()))):
             return rechazo("No queda espacio en el servidor")
 
-        destino = carpeta / f"{interview_id}{extension}"
-        if destino.exists():
+        if (carpeta / f"{interview_id}{extension}").exists():
             return rechazo("Ya existe una entrevista con ese nombre")
         # Fichero temporal propio de esta petición: dos subidas a la vez no se mezclan.
         fd, nombre_parcial = tempfile.mkstemp(dir=carpeta, suffix=".parcial")
         os.close(fd)
         parcial = Path(nombre_parcial)
-        creado = False
         try:
             cabe = await run_in_threadpool(_copiar, archivo.file, parcial, ajustes.max_subida_bytes)
             if not cabe:
                 return rechazo(f"El vídeo pasa de {tamano_legible(ajustes.max_subida_bytes)}")
-            if not await run_in_threadpool(es_video, parcial):
-                return rechazo("El fichero no es un vídeo")
-            try:
-                os.link(parcial, destino)  # atómico: falla si otra petición ya lo ocupó
-            except FileExistsError:
-                return rechazo("Ya existe una entrevista con ese nombre")
-            creado = True
-            try:
-                almacen.crear_subida(u.id, interview_id, persona, idioma, destino.name)
-            except Exception as exc:
-                destino.unlink(missing_ok=True)
-                creado = False
-                if not isinstance(exc, ValueError):
-                    log.exception("No se pudo registrar la subida")
-                    return rechazo("No se ha podido registrar la subida")
-                return rechazo("Ya existe una entrevista con ese nombre")
+            _, error = await terminar_desde_parcial(
+                request, u, parcial, interview_id, persona, idioma, extension)
+            if error:
+                return rechazo(error)
         finally:
             parcial.unlink(missing_ok=True)
-        cola = getattr(request.app.state, "cola", None)
-        if cola is not None:
-            cola.avisar()
         return RedirectResponse("/panel", status_code=303)
+
+    # --- Subida por trozos (el túnel de Cloudflare rechaza cuerpos de más de 100 MB) ---
+
+    def fallo(mensaje: str, status: int = 400):
+        return JSONResponse({"error": mensaje}, status_code=status)
+
+    @router.post("/subidas/iniciar")
+    async def trozos_iniciar(request: Request):
+        if not ajustes.secreto:
+            return apagado()
+        u = usuario_de(request)
+        if not u:
+            return a_entrar()
+        try:
+            cuerpo = await request.json()
+            persona = str(cuerpo.get("persona", "")).strip()
+            idioma = str(cuerpo.get("idioma", "gl"))
+            nombre = str(cuerpo.get("nombre", ""))
+            tamano = cuerpo.get("tamano")
+            if not isinstance(tamano, int) or isinstance(tamano, bool):
+                raise ValueError
+        except (ValueError, AttributeError):
+            return fallo("Elige un vídeo")
+        error, interview_id, extension = validar_datos(request, u, persona, idioma, nombre)
+        if error:
+            return fallo(error)
+        if tamano <= 0:
+            return fallo("Elige un vídeo")
+        if tamano > ajustes.max_subida_bytes:
+            return fallo(f"El vídeo pasa de {tamano_legible(ajustes.max_subida_bytes)}")
+        carpeta = ajustes.subidas_ruta / "videos"
+        carpeta.mkdir(parents=True, exist_ok=True)
+        if shutil.disk_usage(carpeta).free < ajustes.min_libre_bytes + tamano:
+            return fallo("No queda espacio en el servidor")
+        if (carpeta / f"{interview_id}{extension}").exists():
+            return fallo("Ya existe una entrevista con ese nombre")
+        token = await run_in_threadpool(
+            trozos.iniciar, ajustes, u.id, persona, idioma, interview_id, extension, tamano)
+        return JSONResponse({"token": token, "trozo_bytes": ajustes.trozo_bytes})
+
+    @router.put("/subidas/{token}/trozos/{n}")
+    async def trozos_anadir(request: Request, token: str, n: int):
+        if not ajustes.secreto:
+            return apagado()
+        u = usuario_de(request)
+        if not u:
+            return a_entrar()
+        if await run_in_threadpool(trozos.estado, ajustes, token, u.id) is None:
+            return fallo("No existe esa subida", 404)
+        try:
+            declarado = int(request.headers.get("content-length", "0"))
+        except ValueError:
+            declarado = 0
+        if declarado > ajustes.trozo_bytes:
+            return fallo("El trozo es demasiado grande")
+        bucle = asyncio.get_running_loop()
+        flujo = request.stream().__aiter__()
+
+        async def siguiente():
+            try:
+                return await flujo.__anext__()
+            except StopAsyncIteration:
+                return None
+
+        def partes():
+            # Corre en un hilo: pide cada pieza al bucle y la escribe en el fichero.
+            while (pieza := asyncio.run_coroutine_threadsafe(siguiente(), bucle).result()) is not None:
+                if pieza:
+                    yield pieza
+
+        try:
+            recibidos = await run_in_threadpool(trozos.anadir_trozo, ajustes, token, u.id, n, partes())
+        except KeyError:
+            return fallo("No existe esa subida", 404)
+        except ValueError as e:
+            return fallo(str(e))
+        return JSONResponse({"recibidos": recibidos})
+
+    @router.post("/subidas/{token}/terminar")
+    async def trozos_terminar(request: Request, token: str):
+        if not ajustes.secreto:
+            return apagado()
+        u = usuario_de(request)
+        if not u:
+            return a_entrar()
+        meta = await run_in_threadpool(trozos.estado, ajustes, token, u.id)
+        if meta is None:
+            return fallo("No existe esa subida", 404)
+        try:
+            parcial = await run_in_threadpool(trozos.terminar, ajustes, token, u.id)
+        except ValueError as e:
+            return fallo(str(e))
+        subida, error = await terminar_desde_parcial(
+            request, u, parcial, meta["interview_id"], meta["persona"], meta["idioma"], meta["ext"])
+        # Con o sin error, la carpeta del token ya no sirve: se pide empezar de nuevo.
+        await run_in_threadpool(trozos.cancelar, ajustes, token, u.id)
+        if error:
+            return fallo(error)
+        return JSONResponse({"id": subida.id, "interview_id": subida.interview_id})
+
+    @router.delete("/subidas/{token}")
+    async def trozos_cancelar(request: Request, token: str):
+        if not ajustes.secreto:
+            return apagado()
+        u = usuario_de(request)
+        if not u:
+            return a_entrar()
+        if await run_in_threadpool(trozos.estado, ajustes, token, u.id) is None:
+            return fallo("No existe esa subida", 404)
+        await run_in_threadpool(trozos.cancelar, ajustes, token, u.id)
+        return JSONResponse({"ok": True})
 
     @router.post("/subidas/{subida_id}/reintentar")
     async def reintentar(request: Request, subida_id: int):

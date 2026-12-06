@@ -92,6 +92,8 @@ class Ajustes(BaseSettings):
     openrouter_url: str = "https://eu.openrouter.ai/api/v1"
     max_subida_bytes: int = 2 * 1024**3
     min_libre_bytes: int = 5 * 1024**3
+    # Tamaño de cada trozo de la subida (Cloudflare rechaza cuerpos de más de 100 MB).
+    trozo_bytes: int = 64 * 1024**2
     # Lanza el procesado al terminar la subida. "scribe" o "falso" (demo local).
     cola_automatica: bool = True
     transcriptor: str = "scribe"
