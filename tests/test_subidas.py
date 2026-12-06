@@ -98,3 +98,28 @@ def test_comando_crear_rechazos(tmp_path, monkeypatch, capsys):
     _entorno(tmp_path, monkeypatch, secreto="")
     assert usuarios.main(["crear", "a@example.org"]) == 1
     assert "Falta MDF_SECRETO en .env" in capsys.readouterr().err
+
+
+def test_secreto_cambiado_cuenta_como_sin_claves(tmp_path):
+    al = Almacen(tmp_path / "s.db", "uno")
+    u = al.crear_usuario("a@example.org", "contrasena-larga")
+    al.guardar_claves(u.id, "sk_eleven_1234ABCD", "sk-or-v1-abcdWXYZ")
+    otro = Almacen(tmp_path / "s.db", "dos")
+    assert otro.claves(u.id) == (None, None)
+    assert otro.mascaras(u.id) == ("", "")
+
+
+def test_email_sin_distinguir_mayusculas(tmp_path):
+    al = Almacen(tmp_path / "s.db", "secreto")
+    u = al.crear_usuario(" Ana@X.org ", "contrasena-larga")
+    assert u.email == "ana@x.org"
+    assert al.autenticar("ANA@x.org", "contrasena-larga").id == u.id
+    with pytest.raises(ValueError):
+        al.crear_usuario("ana@x.ORG", "otra-contrasena")
+
+
+def test_existe_interview_id_sin_distinguir_mayusculas(tmp_path):
+    al = Almacen(tmp_path / "s.db", "secreto")
+    u = al.crear_usuario("a@example.org", "contrasena-larga")
+    al.crear_subida(u.id, "Ana_Perez", "Ana Pérez", "gl", "Ana_Perez.mp4")
+    assert al.existe_interview_id("ana_perez")

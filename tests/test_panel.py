@@ -215,3 +215,14 @@ def test_espacio_tambien_en_el_directorio_temporal(tmp_path, video_corto, monkey
         monkeypatch.setattr("app.panel.shutil.disk_usage", falso)
         r = _subir(c, video_corto)
         assert r.status_code == 400 and "No queda espacio en el servidor" in r.text
+
+
+def test_panel_con_secreto_cambiado_no_da_500(tmp_path):
+    with cliente_con_cuenta(tmp_path, secreto="uno") as c:
+        entrar(c)
+        c.post("/panel/claves", data=CLAVES)
+    with hacer_cliente(subidas_dir=tmp_path / "subidas", secreto="dos", min_libre_bytes=0) as c:
+        entrar(c)
+        assert c.app.state.almacen.claves(1) == (None, None)
+        assert c.get("/panel").status_code == 200
+        assert c.get("/panel/claves").status_code == 200

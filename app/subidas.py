@@ -5,6 +5,7 @@ Una conexión por llamada: lo usan a la vez el hilo de la cola y las peticiones.
 
 from __future__ import annotations
 
+import logging
 import re
 import sqlite3
 import unicodedata
@@ -14,6 +15,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from app import seguridad
+
+log = logging.getLogger("mardefondo.subidas")
 
 ESTADOS = ("subido", "audio", "transcrito", "categorizado", "error")
 
@@ -101,6 +104,7 @@ class Almacen:
     # --- Cuentas -----------------------------------------------------------
 
     def crear_usuario(self, email: str, contrasena: str) -> Usuario:
+        email = email.strip().lower()
         try:
             with closing(self._conexion()) as con, con:
                 cur = con.execute(
@@ -112,6 +116,7 @@ class Almacen:
         return Usuario(cur.lastrowid, email, False)
 
     def autenticar(self, email: str, contrasena: str) -> Usuario | None:
+        email = email.strip().lower()
         with closing(self._conexion()) as con:
             fila = con.execute(
                 "SELECT id, email, contrasena, clave_elevenlabs, clave_openrouter "
@@ -150,7 +155,18 @@ class Almacen:
             ).fetchone()
         if not fila:
             return None, None
-        return tuple(seguridad.descifrar(c, self.secreto) if c else None for c in fila)
+        return tuple(self._descifrar(usuario_id, c) for c in fila)
+
+    def _descifrar(self, usuario_id: int, cifrado: str | None) -> str | None:
+        """Una clave que no se puede descifrar (secreto cambiado) cuenta como no guardada."""
+        if not cifrado:
+            return None
+        try:
+            return seguridad.descifrar(cifrado, self.secreto)
+        except ValueError:
+            log.warning("No se puede descifrar una clave del usuario %s: ¿ha cambiado MDF_SECRETO?",
+                        usuario_id)
+            return None
 
     def mascaras(self, usuario_id: int) -> tuple[str, str]:
         eleven, openr = self.claves(usuario_id)
@@ -209,7 +225,7 @@ class Almacen:
     def existe_interview_id(self, interview_id: str) -> bool:
         with closing(self._conexion()) as con:
             return con.execute(
-                "SELECT 1 FROM subidas WHERE interview_id = ?", (interview_id,)
+                "SELECT 1 FROM subidas WHERE lower(interview_id) = lower(?)", (interview_id,)
             ).fetchone() is not None
 
     def borrar_subida(self, subida_id: int) -> None:
