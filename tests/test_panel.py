@@ -149,3 +149,57 @@ def test_panel_apagado_sin_secreto(tmp_path):
             assert r.status_code == 503
             assert "El panel no está configurado (falta MDF_SECRETO)" in r.text
         assert c.get("/catalogo").status_code == 200
+
+
+@requiere_ffmpeg
+def test_fallo_al_registrar_no_deja_fichero_huerfano(cliente_panel, video_corto, monkeypatch):
+    entrar(cliente_panel)
+    cliente_panel.post("/panel/claves", data=CLAVES)
+    almacen = cliente_panel.app.state.almacen
+
+    def falla(*a, **k):
+        raise ValueError("duplicado")
+
+    monkeypatch.setattr(almacen, "crear_subida", falla)
+    r = _subir(cliente_panel, video_corto)
+    assert r.status_code == 400 and "Ya existe una entrevista con ese nombre" in r.text
+    assert _ficheros_videos(cliente_panel) == []
+    monkeypatch.undo()
+    assert _subir(cliente_panel, video_corto).status_code == 303
+    assert _ficheros_videos(cliente_panel) == ["Maria_Prueba.mp4"]
+
+
+def test_content_length_excesivo_se_corta_antes_de_leer(tmp_path, monkeypatch):
+    from starlette.requests import Request
+
+    async def no_debe_leerse(self, *a, **k):
+        raise AssertionError("se ha leído el formulario")
+
+    with cliente_con_cuenta(tmp_path, max_subida_bytes=1000) as c:
+        entrar(c)
+        c.post("/panel/claves", data=CLAVES)
+        monkeypatch.setattr(Request, "form", no_debe_leerse)
+        grande = tmp_path / "grande.mp4"
+        grande.write_bytes(b"0" * (1024 * 1024 + 5000))
+        r = _subir(c, grande)
+        assert r.status_code == 400 and "El vídeo pasa de 1000 bytes" in r.text
+        assert _ficheros_videos(c) == []
+
+
+@requiere_ffmpeg
+def test_espacio_tambien_en_el_directorio_temporal(tmp_path, video_corto, monkeypatch):
+    import shutil as sh
+    import tempfile
+    real = sh.disk_usage
+    temporal = tempfile.gettempdir()
+
+    def falso(ruta):
+        u = real(ruta)
+        return type(u)(u.total, u.used, 0) if str(ruta) == temporal else u
+
+    with cliente_con_cuenta(tmp_path, min_libre_bytes=1) as c:
+        entrar(c)
+        c.post("/panel/claves", data=CLAVES)
+        monkeypatch.setattr("app.panel.shutil.disk_usage", falso)
+        r = _subir(c, video_corto)
+        assert r.status_code == 400 and "No queda espacio en el servidor" in r.text

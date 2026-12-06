@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import logging
+import os
 import shutil
+import tempfile
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
@@ -162,13 +164,26 @@ def crear_router(ajustes: Ajustes) -> APIRouter:
         if not u:
             return a_entrar()
         almacen = request.app.state.almacen
+        persona, idioma = "", "gl"
+
+        def rechazo(mensaje: str):
+            return pagina_panel(request, u, mensaje, 400, persona, idioma if idioma in IDIOMAS else "gl")
+
+        # Starlette guarda todo el multipart en el directorio temporal antes de que
+        # podamos mirar nada: se corta antes por Content-Length (el multipart añade un
+        # poco de relleno). En producción hay que poner además un límite de cuerpo en el
+        # proxy (nginx: client_max_body_size); el README lo documentará.
+        try:
+            declarado = int(request.headers.get("content-length", "0"))
+        except ValueError:
+            declarado = 0
+        if declarado > ajustes.max_subida_bytes + TROZO:
+            return rechazo(f"El vídeo pasa de {tamano_legible(ajustes.max_subida_bytes)}")
+
         form = await request.form()
         persona = str(form.get("persona", "")).strip()
         idioma = str(form.get("idioma", "gl"))
         archivo = form.get("video")
-
-        def rechazo(mensaje: str):
-            return pagina_panel(request, u, mensaje, 400, persona, idioma if idioma in IDIOMAS else "gl")
 
         if not u.tiene_claves:
             return rechazo("Guarda antes tus claves de ElevenLabs y OpenRouter")
@@ -187,26 +202,40 @@ def crear_router(ajustes: Ajustes) -> APIRouter:
 
         carpeta = ajustes.subidas_ruta / "videos"
         carpeta.mkdir(parents=True, exist_ok=True)
-        if shutil.disk_usage(carpeta).free < ajustes.min_libre_bytes:
+        if any(shutil.disk_usage(d).free < ajustes.min_libre_bytes
+               for d in (carpeta, Path(tempfile.gettempdir()))):
             return rechazo("No queda espacio en el servidor")
 
         destino = carpeta / f"{interview_id}{extension}"
-        parcial = carpeta / f"{interview_id}{extension}.parcial"
         if destino.exists():
             return rechazo("Ya existe una entrevista con ese nombre")
+        # Fichero temporal propio de esta petición: dos subidas a la vez no se mezclan.
+        fd, nombre_parcial = tempfile.mkstemp(dir=carpeta, suffix=".parcial")
+        os.close(fd)
+        parcial = Path(nombre_parcial)
+        creado = False
         try:
             cabe = await run_in_threadpool(_copiar, archivo.file, parcial, ajustes.max_subida_bytes)
             if not cabe:
                 return rechazo(f"El vídeo pasa de {tamano_legible(ajustes.max_subida_bytes)}")
             if not await run_in_threadpool(es_video, parcial):
                 return rechazo("El fichero no es un vídeo")
-            parcial.replace(destino)
+            try:
+                os.link(parcial, destino)  # atómico: falla si otra petición ya lo ocupó
+            except FileExistsError:
+                return rechazo("Ya existe una entrevista con ese nombre")
+            creado = True
+            try:
+                almacen.crear_subida(u.id, interview_id, persona, idioma, destino.name)
+            except Exception as exc:
+                destino.unlink(missing_ok=True)
+                creado = False
+                if not isinstance(exc, ValueError):
+                    log.exception("No se pudo registrar la subida")
+                    return rechazo("No se ha podido registrar la subida")
+                return rechazo("Ya existe una entrevista con ese nombre")
         finally:
             parcial.unlink(missing_ok=True)
-        try:
-            almacen.crear_subida(u.id, interview_id, persona, idioma, destino.name)
-        except ValueError:
-            return rechazo("Ya existe una entrevista con ese nombre")
         cola = getattr(request.app.state, "cola", None)
         if cola is not None:
             cola.avisar()
