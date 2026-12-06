@@ -70,7 +70,7 @@ video_mapping.json  temas.json  historias.json  manifest_corpus.json
 
 ---
 
-### Tarea 1: configuración, dependencias y seguridad
+### Task 1 (tarea 1): configuración, dependencias y seguridad
 
 **Ficheros:**
 - Modificar: `pyproject.toml`, `app/config.py`, `.env.example`
@@ -135,7 +135,7 @@ def test_subidas_ruta_relativa_a_la_raiz():
 
 ---
 
-### Tarea 2: almacén SQLite y comando de cuentas
+### Task 2 (tarea 2): almacén SQLite y comando de cuentas
 
 **Ficheros:**
 - Crear: `app/subidas.py`, `app/usuarios.py`
@@ -231,7 +231,7 @@ def test_comando_crear(tmp_path, monkeypatch, capsys):
 
 ---
 
-### Tarea 3: panel con sesión, «Mis claves» y subir (cierra T1)
+### Task 3 (tarea 3): panel con sesión, «Mis claves» y subir (cierra T1)
 
 **Ficheros:**
 - Crear: `app/panel.py`, `app/proceso/audio.py` (solo `es_video`), `app/templates/panel_entrar.html`, `app/templates/panel.html`, `app/templates/panel_claves.html`, `app/static/js/panel.js`
@@ -330,7 +330,7 @@ def test_panel_apagado_sin_secreto(tmp_path): ...  # sin MDF_SECRETO: /panel -> 
 
 ---
 
-### Tarea 4: el catálogo lee la carpeta de subidas
+### Task 4 (tarea 4): el catálogo lee la carpeta de subidas
 
 **Ficheros:**
 - Modificar: `app/catalogo.py`
@@ -380,7 +380,7 @@ def test_anadir_capitulos_dos_veces_no_duplica(...): ...
 
 ---
 
-### Tarea 5: audio, Scribe y cola (cierra T2, hito del 9/12)
+### Task 5 (tarea 5): audio, Scribe y cola (cierra T2, hito del 9/12)
 
 **Ficheros:**
 - Crear: `app/proceso/scribe.py`, `app/proceso/cola.py`
@@ -466,7 +466,7 @@ def test_transcribir_scribe_peticion(monkeypatch, tmp_path):
 
 ---
 
-### Tarea 6: categorizar con OpenRouter (cierra T3)
+### Task 6 (tarea 6): categorizar con OpenRouter (cierra T3)
 
 **Ficheros:**
 - Crear: `app/proceso/categorizar.py`
@@ -560,7 +560,7 @@ def test_subida_llega_a_categorizado(...):
 
 ---
 
-### Tarea 7: reinicios, errores y reintentar (cierra T4)
+### Task 7 (tarea 7): reinicios, errores y reintentar (cierra T4)
 
 **Ficheros:**
 - Modificar: `app/panel.py`, `app/templates/panel.html`, `app/static/js/panel.js`
@@ -596,7 +596,7 @@ def test_transcripcion_a_medias_no_vale(...):
 
 ---
 
-### Tarea 8: README, despliegue y prueba real (T7, T5 y T6)
+### Task 8 (tarea 8): README, despliegue y prueba real (T7, T5 y T6)
 
 Las partes HITL las hace Agus; el agente prepara los ficheros y la lista de pasos.
 
