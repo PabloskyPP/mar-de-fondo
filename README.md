@@ -300,7 +300,10 @@ Sin ellos no se muestra nada inventado.
 Al subir un vídeo desde el panel, un hilo extrae el audio y lo transcribe con
 ElevenLabs Scribe (`scribe_v2`); la entrevista se ve en cuanto hay transcripción.
 Para probarlo en local sin gastar créditos: `MDF_TRANSCRIPTOR=falso` (devuelve siempre
-`tests/datos/segmentacion/scribe_pilar.json`; solo para la demo local).
+`tests/datos/segmentacion/scribe_pilar.json`; solo para la demo local) y los capítulos
+salen de la anotación de ejemplo `tests/datos/segmentacion/Pilar_Barrientos_Conde_02_2.json`, sin llamar a OpenRouter.
+Con la transcripción en disco, un modelo de OpenRouter (UE, sin retención de datos;
+`MDF_MODELO_SEGMENTACION`) divide la entrevista en capítulos e historias en gallego.
 
 ## Pendiente o fuera de esta fase
 

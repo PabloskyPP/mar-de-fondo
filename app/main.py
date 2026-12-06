@@ -29,6 +29,7 @@ from .busqueda import TIPOS, Buscador, Corpus, ErrorBusqueda
 from .catalogo import Catalogo, Entrevista, cargar_catalogo
 from .config import RAIZ, Ajustes, obtener_ajustes
 from .panel import crear_router
+from .proceso.categorizar import segmentador_openrouter
 from .proceso.cola import Cola, Segmentador
 from .proceso.scribe import Transcriptor, transcribir_scribe
 from .subidas import Almacen
@@ -257,16 +258,30 @@ def _transcriptor_falso() -> Transcriptor:
     return transcribir
 
 
+def _segmentador_falso(ajustes: Ajustes) -> Segmentador:
+    """Demo local (MDF_TRANSCRIPTOR=falso): devuelve siempre la anotación de ejemplo, sin llamar a OpenRouter."""
+    ruta = RAIZ / "tests" / "datos" / "segmentacion" / "Pilar_Barrientos_Conde_02_2.json"
+    texto = ruta.read_text(encoding="utf-8")
+    return segmentador_openrouter(ajustes, llamar_factory=lambda clave: lambda mensajes: texto)
+
+
+_POR_DEFECTO: Any = object()  # distingue «no dado» de «None» (= no categorizar)
+
+
 def crear_app(
     ajustes: Ajustes | None = None,
     buscador: Buscador | None = None,
     transcriptor: Transcriptor | None = None,
-    segmentador: Segmentador | None = None,
+    segmentador: Segmentador | None = _POR_DEFECTO,
 ) -> FastAPI:
     ajustes = ajustes or obtener_ajustes()
     if transcriptor is None:
         transcriptor = (_transcriptor_falso() if ajustes.transcriptor == "falso"
                         else transcribir_scribe(ajustes.elevenlabs_url))
+
+    if segmentador is _POR_DEFECTO:
+        segmentador = (_segmentador_falso(ajustes) if ajustes.transcriptor == "falso"
+                       else segmentador_openrouter(ajustes))
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):

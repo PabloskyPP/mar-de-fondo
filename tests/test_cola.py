@@ -36,7 +36,7 @@ def _cliente(tmp_path, transcriptor, **kw):
     from app.config import Ajustes
     from app.main import crear_app
     from fastapi.testclient import TestClient
-    c = TestClient(crear_app(Ajustes(_env_file=None, **kw), transcriptor=transcriptor))
+    c = TestClient(crear_app(Ajustes(_env_file=None, **kw), transcriptor=transcriptor, segmentador=None))
     c.app.state.almacen.crear_usuario(EMAIL, "contrasena-larga")
     return c
 
