@@ -1,0 +1,217 @@
+"""Almacén SQLite de cuentas y subidas.
+
+Una conexión por llamada: lo usan a la vez el hilo de la cola y las peticiones.
+"""
+
+from __future__ import annotations
+
+import re
+import sqlite3
+import unicodedata
+from contextlib import closing
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+
+from app import seguridad
+
+ESTADOS = ("subido", "audio", "transcrito", "categorizado", "error")
+
+
+@dataclass(frozen=True)
+class Usuario:
+    id: int
+    email: str
+    tiene_claves: bool
+
+
+@dataclass(frozen=True)
+class Subida:
+    id: int
+    usuario_id: int
+    interview_id: str
+    persona: str
+    idioma: str  # "gl" | "es"
+    video: str  # nombre del fichero en videos/
+    estado: str
+    error: str | None
+    creado: str  # ISO 8601 UTC
+    actualizado: str
+
+
+def _ahora() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def interview_id_de(persona: str) -> str:
+    """«María José Liñares» -> «Maria_Jose_Linares». Vacío si no queda nada."""
+    sin_marcas = "".join(
+        c for c in unicodedata.normalize("NFKD", persona) if not unicodedata.combining(c)
+    )
+    return re.sub(r"[^A-Za-z0-9]+", "_", sin_marcas).strip("_")
+
+
+_ESQUEMA = """
+CREATE TABLE IF NOT EXISTS usuarios (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    email TEXT NOT NULL UNIQUE,
+    contrasena TEXT NOT NULL,
+    clave_elevenlabs TEXT,
+    clave_openrouter TEXT,
+    creado TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS subidas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    usuario_id INTEGER NOT NULL REFERENCES usuarios(id),
+    interview_id TEXT NOT NULL UNIQUE,
+    persona TEXT NOT NULL,
+    idioma TEXT NOT NULL,
+    video TEXT NOT NULL,
+    estado TEXT NOT NULL,
+    error TEXT,
+    creado TEXT NOT NULL,
+    actualizado TEXT NOT NULL
+);
+"""
+
+_COLUMNAS_SUBIDA = "id, usuario_id, interview_id, persona, idioma, video, estado, error, creado, actualizado"
+
+
+def _subida(fila) -> Subida | None:
+    return Subida(*fila) if fila else None
+
+
+class Almacen:
+    def __init__(self, ruta_db: Path, secreto: str):
+        self.ruta_db = Path(ruta_db)
+        self.secreto = secreto
+        self.ruta_db.parent.mkdir(parents=True, exist_ok=True)
+        with self._conexion() as con:
+            con.executescript(_ESQUEMA)
+
+    def _conexion(self) -> sqlite3.Connection:
+        con = sqlite3.connect(self.ruta_db, timeout=10)
+        con.execute("PRAGMA journal_mode=WAL")
+        return con
+
+    def _exigir_secreto(self) -> None:
+        if not self.secreto:
+            raise ValueError("Falta MDF_SECRETO")
+
+    # --- Cuentas -----------------------------------------------------------
+
+    def crear_usuario(self, email: str, contrasena: str) -> Usuario:
+        try:
+            with closing(self._conexion()) as con, con:
+                cur = con.execute(
+                    "INSERT INTO usuarios (email, contrasena, creado) VALUES (?, ?, ?)",
+                    (email, seguridad.hash_contrasena(contrasena), _ahora()),
+                )
+        except sqlite3.IntegrityError as e:
+            raise ValueError(f"Ya existe una cuenta con {email}") from e
+        return Usuario(cur.lastrowid, email, False)
+
+    def autenticar(self, email: str, contrasena: str) -> Usuario | None:
+        with closing(self._conexion()) as con:
+            fila = con.execute(
+                "SELECT id, email, contrasena, clave_elevenlabs, clave_openrouter "
+                "FROM usuarios WHERE email = ?",
+                (email,),
+            ).fetchone()
+        if not fila or not seguridad.verificar_contrasena(contrasena, fila[2]):
+            return None
+        return Usuario(fila[0], fila[1], bool(fila[3] and fila[4]))
+
+    def usuario(self, usuario_id: int) -> Usuario | None:
+        with closing(self._conexion()) as con:
+            fila = con.execute(
+                "SELECT id, email, clave_elevenlabs, clave_openrouter FROM usuarios WHERE id = ?",
+                (usuario_id,),
+            ).fetchone()
+        return Usuario(fila[0], fila[1], bool(fila[2] and fila[3])) if fila else None
+
+    def guardar_claves(self, usuario_id: int, elevenlabs: str | None, openrouter: str | None) -> None:
+        """None o cadena vacía = no cambia esa clave."""
+        self._exigir_secreto()
+        with closing(self._conexion()) as con, con:
+            for columna, valor in (("clave_elevenlabs", elevenlabs), ("clave_openrouter", openrouter)):
+                if valor:
+                    con.execute(
+                        f"UPDATE usuarios SET {columna} = ? WHERE id = ?",
+                        (seguridad.cifrar(valor, self.secreto), usuario_id),
+                    )
+
+    def claves(self, usuario_id: int) -> tuple[str | None, str | None]:
+        self._exigir_secreto()
+        with closing(self._conexion()) as con:
+            fila = con.execute(
+                "SELECT clave_elevenlabs, clave_openrouter FROM usuarios WHERE id = ?",
+                (usuario_id,),
+            ).fetchone()
+        if not fila:
+            return None, None
+        return tuple(seguridad.descifrar(c, self.secreto) if c else None for c in fila)
+
+    def mascaras(self, usuario_id: int) -> tuple[str, str]:
+        eleven, openr = self.claves(usuario_id)
+        return seguridad.mascara(eleven or ""), seguridad.mascara(openr or "")
+
+    # --- Subidas -----------------------------------------------------------
+
+    def crear_subida(
+        self, usuario_id: int, interview_id: str, persona: str, idioma: str, video: str
+    ) -> Subida:
+        ahora = _ahora()
+        try:
+            with closing(self._conexion()) as con, con:
+                cur = con.execute(
+                    "INSERT INTO subidas (usuario_id, interview_id, persona, idioma, video, "
+                    "estado, creado, actualizado) VALUES (?, ?, ?, ?, ?, 'subido', ?, ?)",
+                    (usuario_id, interview_id, persona, idioma, video, ahora, ahora),
+                )
+        except sqlite3.IntegrityError as e:
+            raise ValueError(f"Ya existe una entrevista con el identificador {interview_id}") from e
+        return self.subida(cur.lastrowid)
+
+    def subida(self, subida_id: int) -> Subida | None:
+        with closing(self._conexion()) as con:
+            return _subida(
+                con.execute(
+                    f"SELECT {_COLUMNAS_SUBIDA} FROM subidas WHERE id = ?", (subida_id,)
+                ).fetchone()
+            )
+
+    def subidas_de(self, usuario_id: int) -> list[Subida]:
+        with closing(self._conexion()) as con:
+            filas = con.execute(
+                f"SELECT {_COLUMNAS_SUBIDA} FROM subidas WHERE usuario_id = ? ORDER BY id DESC",
+                (usuario_id,),
+            ).fetchall()
+        return [Subida(*f) for f in filas]
+
+    def pendientes(self) -> list[Subida]:
+        with closing(self._conexion()) as con:
+            filas = con.execute(
+                f"SELECT {_COLUMNAS_SUBIDA} FROM subidas "
+                "WHERE estado NOT IN ('categorizado', 'error') ORDER BY id ASC"
+            ).fetchall()
+        return [Subida(*f) for f in filas]
+
+    def cambiar_estado(self, subida_id: int, estado: str, error: str | None = None) -> None:
+        if estado not in ESTADOS:
+            raise ValueError(f"Estado desconocido: {estado}")
+        with closing(self._conexion()) as con, con:
+            con.execute(
+                "UPDATE subidas SET estado = ?, error = ?, actualizado = ? WHERE id = ?",
+                (estado, error, _ahora(), subida_id),
+            )
+
+    def existe_interview_id(self, interview_id: str) -> bool:
+        with closing(self._conexion()) as con:
+            return con.execute(
+                "SELECT 1 FROM subidas WHERE interview_id = ?", (interview_id,)
+            ).fetchone() is not None
+
+    def borrar_subida(self, subida_id: int) -> None:
+        with closing(self._conexion()) as con, con:
+            con.execute("DELETE FROM subidas WHERE id = ?", (subida_id,))
