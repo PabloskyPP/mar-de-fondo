@@ -38,7 +38,7 @@
   <div class="tabla-envoltura">
     <table>
       <thead>
-        <tr><th>Persona</th><th>Estado</th><th>Error</th><th>Última actualización</th></tr>
+        <tr><th>Persona</th><th>Estado</th><th>Error</th><th>Última actualización</th><th></th></tr>
       </thead>
       <tbody id="tabla-subidas">
         {% for s in subidas %}
@@ -47,6 +47,7 @@
           <td>{{ textos_estado.get(s.estado, s.estado) }}</td>
           <td>{{ s.error or "" }}</td>
           <td>{{ s.actualizado | replace("T", " ") | replace("Z", "") }}</td>
+          <td>{% if s.estado == 'error' %}<form method="post" action="/panel/subidas/{{ s.id }}/reintentar"><button class="boton" type="submit">Reintentar</button></form>{% endif %}</td>
         </tr>
         {% endfor %}
       </tbody>

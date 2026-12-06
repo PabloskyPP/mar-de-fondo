@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import Callable
 
 import httpx
 
 from .audio import ErrorProceso
+
+log = logging.getLogger("mardefondo.scribe")
+NO_DISPONIBLE = "ElevenLabs no está disponible ahora; inténtalo más tarde"
 
 # (wav, idioma "gl"|"es", clave de ElevenLabs) -> respuesta de Scribe
 Transcriptor = Callable[[Path, str, str], dict]
@@ -33,11 +37,13 @@ def transcribir_scribe(url: str) -> Transcriptor:
                     timeout=900,
                 )
         except httpx.HTTPError as exc:
-            raise ErrorProceso(f"No se pudo conectar con ElevenLabs ({type(exc).__name__})") from exc
+            log.warning("No se pudo conectar con ElevenLabs: %r", exc)
+            raise ErrorProceso(NO_DISPONIBLE) from exc
         if r.status_code == 401:
             raise ErrorProceso("La clave de ElevenLabs no es válida")
         if r.status_code != 200:
-            raise ErrorProceso(f"ElevenLabs respondió {r.status_code}: {r.text[:200]}")
+            log.warning("ElevenLabs respondió %s: %s", r.status_code, r.text[:200])
+            raise ErrorProceso(NO_DISPONIBLE)
         try:
             return r.json()
         except ValueError as exc:

@@ -54,7 +54,7 @@ def _json_subida(s: Subida) -> dict:
     return {
         "id": s.id, "interview_id": s.interview_id, "persona": s.persona,
         "estado": s.estado, "estado_texto": TEXTO_ESTADO.get(s.estado, s.estado),
-        "error": s.error, "actualizado": s.actualizado,
+        "error": s.error, "puede_reintentar": s.estado == "error", "actualizado": s.actualizado,
     }
 
 
@@ -236,6 +236,26 @@ def crear_router(ajustes: Ajustes) -> APIRouter:
                 return rechazo("Ya existe una entrevista con ese nombre")
         finally:
             parcial.unlink(missing_ok=True)
+        cola = getattr(request.app.state, "cola", None)
+        if cola is not None:
+            cola.avisar()
+        return RedirectResponse("/panel", status_code=303)
+
+    @router.post("/subidas/{subida_id}/reintentar")
+    async def reintentar(request: Request, subida_id: int):
+        if not ajustes.secreto:
+            return apagado()
+        u = usuario_de(request)
+        if not u:
+            return a_entrar()
+        almacen = request.app.state.almacen
+        subida = await run_in_threadpool(almacen.subida, subida_id)
+        if subida is None or subida.usuario_id != u.id:
+            raise HTTPException(404, "No existe esa subida")
+        if subida.estado != "error":
+            raise HTTPException(400, "Solo se pueden reintentar las subidas con error")
+        # Los pasos ya hechos se saltan: sus ficheros siguen en disco.
+        await run_in_threadpool(almacen.cambiar_estado, subida.id, "subido", None)
         cola = getattr(request.app.state, "cola", None)
         if cola is not None:
             cola.avisar()

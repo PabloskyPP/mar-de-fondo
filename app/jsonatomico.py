@@ -29,3 +29,12 @@ def leer_json(ruta: Path, defecto: Any) -> Any:
     if not ruta.exists():
         return defecto
     return json.loads(ruta.read_text(encoding="utf-8"))
+
+
+def leer_json_valido(ruta: Path) -> Any:
+    """El contenido de un paso ya hecho, o None si falta o está roto (un roto se borra)."""
+    try:
+        return leer_json(ruta, None)
+    except (ValueError, OSError):  # JSON a medias o ilegible
+        ruta.unlink(missing_ok=True)
+        return None

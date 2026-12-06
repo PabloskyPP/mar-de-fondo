@@ -7,7 +7,7 @@ import threading
 from typing import Callable
 
 from ..config import Ajustes
-from ..jsonatomico import escribir_json, leer_json
+from ..jsonatomico import escribir_json, leer_json_valido
 from ..subidas import Almacen, Subida
 from . import salida
 from .audio import ErrorProceso, extraer_audio
@@ -59,15 +59,17 @@ class Cola:
         clave_eleven, clave_openrouter = self.almacen.claves(subida.usuario_id)
 
         ruta = salida.ruta_transcripcion(self.ajustes, subida.interview_id)
-        if not ruta.exists():
+        # «Hecho» = el fichero existe y se lee bien; uno a medias se borra y se rehace.
+        transcripcion = leer_json_valido(ruta)
+        if transcripcion is None:
             wav = raiz / "audio" / f"{subida.interview_id}.wav"
             if not wav.exists():
                 extraer_audio(raiz / "videos" / subida.video, wav)
                 self.almacen.cambiar_estado(subida.id, "audio")
             if not clave_eleven:
                 raise ErrorProceso("Falta la clave de ElevenLabs")
-            respuesta = self.transcriptor(wav, subida.idioma, clave_eleven)
-            escribir_json(ruta, respuesta)
+            transcripcion = self.transcriptor(wav, subida.idioma, clave_eleven)
+            escribir_json(ruta, transcripcion)
             wav.unlink(missing_ok=True)  # el WAV es solo un paso intermedio
 
         # Con la transcripción en disco, el registro se repite siempre (es idempotente):
@@ -83,7 +85,7 @@ class Cola:
         # Tarea 6: segmentar con OpenRouter.
         if not clave_openrouter:
             raise ErrorProceso("Falta la clave de OpenRouter")
-        self.segmentador(leer_json(ruta, {}), subida, clave_openrouter)
+        self.segmentador(transcripcion, subida, clave_openrouter)
         self.almacen.cambiar_estado(subida.id, "categorizado")
         self._terminar()
 

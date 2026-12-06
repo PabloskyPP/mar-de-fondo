@@ -173,14 +173,18 @@ def test_llamar_openrouter_peticion(monkeypatch):
     with pytest.raises(ErrorProceso, match="La respuesta del modelo se cortó"):
         llamar([])
     monkeypatch.setattr(httpx, "post", lambda url, **kw: _Resp(500, texto="x" * 500))
-    with pytest.raises(ErrorProceso, match=r"^OpenRouter respondió 500: x{200}$"):
+    with pytest.raises(ErrorProceso, match=r"^OpenRouter no está disponible ahora; inténtalo más tarde$"):
+        llamar([])
+    monkeypatch.setattr(httpx, "post", lambda url, **kw: _Resp(
+        200, {"choices": [{"message": {"content": None}, "finish_reason": "stop"}]}))
+    with pytest.raises(ErrorProceso, match="^El modelo no devolvió texto$"):
         llamar([])
 
     def caido(url, **kw):
         raise httpx.ConnectError("sin red")
 
     monkeypatch.setattr(httpx, "post", caido)
-    with pytest.raises(ErrorProceso, match="No se pudo conectar con OpenRouter"):
+    with pytest.raises(ErrorProceso, match=r"^OpenRouter no está disponible ahora; inténtalo más tarde$"):
         llamar([])
 
 
@@ -283,3 +287,51 @@ def test_demo_falsa_no_llama_a_openrouter(tmp_path, video_corto, monkeypatch):
         c.app.state.cola.procesar_pendientes()
         assert _subida(c).estado == "categorizado"
         assert "A escola de palillo da Falaxe" in c.get("/entrevista/Maria_Prueba").text
+
+
+@requiere_ffmpeg
+def test_clave_mala_da_error_y_reintentar_no_vuelve_a_transcribir(tmp_path, video_corto):
+    from fastapi.testclient import TestClient
+    from app.main import crear_app
+
+    llamadas = {"scribe": 0}
+
+    def transcriptor(wav, idioma, clave):
+        llamadas["scribe"] += 1
+        return SCRIBE
+
+    def factory_mala(clave):
+        def llamar(msgs):
+            raise ErrorProceso("La clave de OpenRouter no es válida")
+        return llamar
+
+    def app_con(factory):
+        ajustes = Ajustes(_env_file=None, subidas_dir=tmp_path / "subidas", secreto="s",
+                          min_libre_bytes=0, buscador="off", cola_automatica=False)
+        return TestClient(crear_app(ajustes, transcriptor=transcriptor,
+                                    segmentador=segmentador_openrouter(ajustes, llamar_factory=factory)))
+
+    with app_con(factory_mala) as c:
+        c.app.state.almacen.crear_usuario(EMAIL, "contrasena-larga")
+        _subir(c, video_corto)
+        c.app.state.cola.procesar_pendientes()
+        s = _subida(c)
+        assert s.estado == "error" and s.error == "La clave de OpenRouter no es válida"
+        assert c.post(f"/panel/subidas/{s.id}/reintentar", follow_redirects=False).status_code == 303
+    modelo = _Modelo(ANOTACION)
+    with app_con(modelo.factory) as c2:
+        c2.app.state.cola.procesar_pendientes()
+        assert _subida(c2).estado == "categorizado" and _subida(c2).error is None
+    assert llamadas["scribe"] == 1 and modelo.llamadas == 1
+
+
+@requiere_ffmpeg
+def test_anotacion_a_medias_no_vale(tmp_path, video_corto):
+    modelo = _Modelo(ANOTACION)
+    with _cliente(tmp_path, modelo) as c:
+        _subir(c, video_corto)
+        carpeta = c.app.state.ajustes.subidas_ruta / "segmentacion"
+        carpeta.mkdir(parents=True, exist_ok=True)
+        (carpeta / "Maria_Prueba.anotacion.json").write_text("{", encoding="utf-8")
+        c.app.state.cola.procesar_pendientes()
+        assert _subida(c).estado == "categorizado" and modelo.llamadas == 1

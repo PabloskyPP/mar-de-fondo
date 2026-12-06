@@ -28,6 +28,19 @@
       tr.appendChild(celda(s.estado_texto));
       tr.appendChild(celda(s.error));
       tr.appendChild(celda((s.actualizado || "").replace("T", " ").replace("Z", "")));
+      var tdAccion = document.createElement("td");
+      if (s.puede_reintentar) {
+        var form = document.createElement("form");
+        form.method = "post";
+        form.action = "/panel/subidas/" + encodeURIComponent(s.id) + "/reintentar";
+        var boton = document.createElement("button");
+        boton.className = "boton";
+        boton.type = "submit";
+        boton.textContent = "Reintentar";
+        form.appendChild(boton);
+        tdAccion.appendChild(form);
+      }
+      tr.appendChild(tdAccion);
       cuerpo.appendChild(tr);
     });
     if (vacio) vacio.hidden = subidas.length > 0;

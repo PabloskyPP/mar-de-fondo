@@ -7,6 +7,7 @@ y 03_resolver), sin la parte de la API de Anthropic.
 from __future__ import annotations
 
 import json
+import logging
 import re
 from datetime import datetime, timezone
 from pathlib import Path
@@ -16,14 +17,18 @@ import httpx
 import jsonschema
 
 from ..config import Ajustes
-from ..jsonatomico import escribir_json, leer_json
+from ..jsonatomico import escribir_json, leer_json_valido
 from ..subidas import Subida
 from . import salida
 from .audio import ErrorProceso
 
+log = logging.getLogger("mardefondo.categorizar")
+
 PROMPTS = Path(__file__).resolve().parent / "prompts"
 PROMPT_VERSION = "segmentacion-api-v1-gl"
 PROCESSOR_VERSION = "panel-1.0"
+
+NO_DISPONIBLE = "OpenRouter no está disponible ahora; inténtalo más tarde"
 
 # Mensajes de chat -> texto de la respuesta (JSON).
 Llamada = Callable[[list[dict]], str]
@@ -270,20 +275,25 @@ def llamar_openrouter(url: str, modelo: str, clave: str, esquema: dict) -> Llama
                 timeout=600,
             )
         except httpx.HTTPError as exc:
-            raise ErrorProceso(f"No se pudo conectar con OpenRouter: {type(exc).__name__}") from exc
+            log.warning("No se pudo conectar con OpenRouter: %r", exc)
+            raise ErrorProceso(NO_DISPONIBLE) from exc
         if r.status_code == 401:
             raise ErrorProceso("La clave de OpenRouter no es válida")
         if r.status_code == 402:
             raise ErrorProceso("La cuenta de OpenRouter no tiene saldo")
         if r.status_code != 200:
-            raise ErrorProceso(f"OpenRouter respondió {r.status_code}: {r.text[:200]}")
+            log.warning("OpenRouter respondió %s: %s", r.status_code, r.text[:200])
+            raise ErrorProceso(NO_DISPONIBLE)
         try:
             eleccion = r.json()["choices"][0]
             if eleccion.get("finish_reason") == "length":
                 raise ErrorProceso("La respuesta del modelo se cortó")
-            return eleccion["message"]["content"]
+            contenido = eleccion["message"]["content"]
         except (KeyError, IndexError, TypeError, ValueError) as exc:
             raise ErrorProceso("OpenRouter devolvió una respuesta que no se entiende") from exc
+        if not isinstance(contenido, str):  # p. ej. null cuando el modelo se niega
+            raise ErrorProceso("El modelo no devolvió texto")
+        return contenido
 
     return llamar
 
@@ -301,7 +311,7 @@ def segmentador_openrouter(ajustes: Ajustes, llamar_factory: Callable[[str], Lla
         ruta_anot = carpeta / f"{iid}.anotacion.json"
         frases = frases_desde_scribe(scribe)
         duracion = scribe.get("audio_duration_secs") or (frases[-1]["end"] if frases else 0)
-        anotacion = leer_json(ruta_anot, None)
+        anotacion = leer_json_valido(ruta_anot)
         if anotacion is None:
             if not frases:
                 raise ErrorProceso("La transcripción no tiene texto")

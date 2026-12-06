@@ -27,7 +27,7 @@ class Falso:
         return SCRIBE
 
 
-def _cliente(tmp_path, transcriptor, **kw):
+def _cliente(tmp_path, transcriptor, segmentador=None, **kw):
     kw.setdefault("subidas_dir", tmp_path / "subidas")
     kw.setdefault("secreto", "s")
     kw.setdefault("min_libre_bytes", 0)
@@ -36,8 +36,9 @@ def _cliente(tmp_path, transcriptor, **kw):
     from app.config import Ajustes
     from app.main import crear_app
     from fastapi.testclient import TestClient
-    c = TestClient(crear_app(Ajustes(_env_file=None, **kw), transcriptor=transcriptor, segmentador=None))
-    c.app.state.almacen.crear_usuario(EMAIL, "contrasena-larga")
+    c = TestClient(crear_app(Ajustes(_env_file=None, **kw), transcriptor=transcriptor, segmentador=segmentador))
+    if c.app.state.almacen.usuario(1) is None:  # al «reiniciar» sobre la misma carpeta ya existe
+        c.app.state.almacen.crear_usuario(EMAIL, "contrasena-larga")
     return c
 
 
@@ -181,5 +182,120 @@ def test_transcribir_scribe_peticion(monkeypatch, tmp_path):
     with pytest.raises(ErrorProceso, match="La clave de ElevenLabs no es válida"):
         t(wav, "gl", "mala")
     monkeypatch.setattr(httpx, "post", lambda url, **kw: _Respuesta(500, "x" * 500))
-    with pytest.raises(ErrorProceso, match=r"^ElevenLabs respondió 500: x{200}$"):
+    with pytest.raises(ErrorProceso, match=r"^ElevenLabs no está disponible ahora; inténtalo más tarde$"):
         t(wav, "gl", "k")
+
+    def caido(url, **kw):
+        raise httpx.ConnectError("sin red")
+
+    monkeypatch.setattr(httpx, "post", caido)
+    with pytest.raises(ErrorProceso, match=r"^ElevenLabs no está disponible ahora; inténtalo más tarde$"):
+        t(wav, "gl", "k")
+
+
+# --- Reinicios y reintentar ---------------------------------------------------
+
+class _Segmentador:
+    def __init__(self, error=None):
+        self.llamadas, self.error = 0, error
+
+    def __call__(self, scribe, subida, clave):
+        self.llamadas += 1
+        if self.error:
+            raise self.error
+
+
+@requiere_ffmpeg
+def test_reinicio_a_mitad_sigue_sin_pagar(tmp_path, video_corto):
+    falso = Falso()
+    with _cliente(tmp_path, falso, _Segmentador(RuntimeError("x"))) as c:
+        _subir(c, video_corto)
+        c.app.state.cola.procesar_pendientes()
+        s = _subida(c)
+        assert s.estado == "error" and s.error == "Error inesperado: RuntimeError"
+        entrar(c)
+        r = c.post(f"/panel/subidas/{s.id}/reintentar", follow_redirects=False)
+        assert r.status_code == 303
+        assert _subida(c).estado == "subido" and _subida(c).error is None
+    # «Reinicio»: otra app sobre la misma carpeta
+    bueno = _Segmentador()
+    with _cliente(tmp_path, falso, bueno) as c2:
+        c2.app.state.cola.procesar_pendientes()
+        assert _subida(c2).estado == "categorizado"
+    assert falso.llamadas == 1 and bueno.llamadas == 1
+
+
+@requiere_ffmpeg
+def test_estado_intermedio_se_retoma_al_arrancar(tmp_path, video_corto):
+    falso = Falso()
+    with _cliente(tmp_path, falso) as c:
+        _subir(c, video_corto)
+        s = _subida(c)
+        raiz = c.app.state.ajustes.subidas_ruta
+        (raiz / "audio").mkdir(parents=True, exist_ok=True)
+        import subprocess
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(raiz / "videos" / s.video),
+                        str(raiz / "audio" / "Maria_Prueba.wav")], check=True)
+        c.app.state.almacen.cambiar_estado(s.id, "audio")
+    with _cliente(tmp_path, falso) as c2:
+        c2.app.state.cola.procesar_pendientes()
+        assert _subida(c2).estado == "transcrito"
+        assert falso.llamadas == 1
+
+
+@requiere_ffmpeg
+def test_reintentar_solo_el_dueno_y_solo_en_error(tmp_path, video_corto):
+    falso = Falso(ErrorProceso("La clave de ElevenLabs no es válida"))
+    with _cliente(tmp_path, falso) as c:
+        _subir(c, video_corto)
+        s = _subida(c)
+        url = f"/panel/subidas/{s.id}/reintentar"
+        # sin error todavía -> 400
+        assert c.post(url, follow_redirects=False).status_code == 400
+        c.app.state.cola.procesar_pendientes()
+        assert _subida(c).estado == "error"
+        # otro usuario -> 404 y no cambia nada
+        c.app.state.almacen.crear_usuario("otra@example.org", "otra-contrasena-larga")
+        c.post("/panel/salir")
+        c.post("/panel/entrar", data={"email": "otra@example.org", "contrasena": "otra-contrasena-larga"})
+        assert c.post(url, follow_redirects=False).status_code == 404
+        assert _subida(c).estado == "error"
+        # sin sesión -> a entrar
+        c.post("/panel/salir")
+        assert c.post(url, follow_redirects=False).headers["location"] == "/panel/entrar"
+        assert c.post("/panel/subidas/999/reintentar", follow_redirects=False).status_code in (303, 404)
+        # el dueño, sí
+        entrar(c)
+        assert c.post("/panel/subidas/999/reintentar", follow_redirects=False).status_code == 404
+        assert c.post(url, follow_redirects=False).status_code == 303
+        assert _subida(c).estado == "subido"
+        # el botón sale en el JSON de las subidas con error
+        assert c.get("/panel/api/subidas").json()[0]["puede_reintentar"] is False
+
+
+@requiere_ffmpeg
+def test_panel_muestra_motivo_y_boton_reintentar(tmp_path, video_corto):
+    falso = Falso(ErrorProceso("La clave de ElevenLabs no es válida"))
+    with _cliente(tmp_path, falso) as c:
+        _subir(c, video_corto)
+        c.app.state.cola.procesar_pendientes()
+        s = _subida(c)
+        html = c.get("/panel").text
+        assert "La clave de ElevenLabs no es válida" in html
+        assert f'action="/panel/subidas/{s.id}/reintentar"' in html and "Reintentar" in html
+        assert c.get("/panel/api/subidas").json()[0]["puede_reintentar"] is True
+
+
+@requiere_ffmpeg
+def test_transcripcion_a_medias_no_vale(tmp_path, video_corto):
+    from app.proceso import salida
+    falso = Falso()
+    with _cliente(tmp_path, falso) as c:
+        _subir(c, video_corto)
+        ruta = salida.ruta_transcripcion(c.app.state.ajustes, "Maria_Prueba")
+        ruta.parent.mkdir(parents=True, exist_ok=True)
+        ruta.write_text("{", encoding="utf-8")
+        c.app.state.cola.procesar_pendientes()
+        assert falso.llamadas == 1
+        assert _subida(c).estado == "transcrito"
+        assert json.loads(ruta.read_text(encoding="utf-8")) == SCRIBE
