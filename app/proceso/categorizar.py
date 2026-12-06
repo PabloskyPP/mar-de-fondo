@@ -309,7 +309,7 @@ def segmentador_openrouter(ajustes: Ajustes, llamar_factory: Callable[[str], Lla
         llamar_factory = lambda clave: llamar_openrouter(  # noqa: E731
             ajustes.openrouter_url, ajustes.modelo_segmentacion, clave, esquema)
 
-    def segmentar(scribe: dict, subida: Subida, clave: str) -> None:
+    def segmentar(scribe: dict, subida: Subida, clave: str) -> tuple[list[dict], list[dict]]:
         iid = subida.interview_id
         carpeta = ajustes.subidas_ruta / "segmentacion"
         ruta_anot = carpeta / f"{iid}.anotacion.json"
@@ -334,5 +334,6 @@ def segmentador_openrouter(ajustes: Ajustes, llamar_factory: Callable[[str], Lla
             "prompt_version": PROMPT_VERSION,
             "created_at": datetime.now(timezone.utc).date().isoformat(),
         })
+        return temas, historias
 
     return segmentar

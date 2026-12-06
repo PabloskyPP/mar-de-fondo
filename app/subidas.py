@@ -5,6 +5,7 @@ Una conexión por llamada: lo usan a la vez el hilo de la cola y las peticiones.
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import sqlite3
@@ -74,6 +75,39 @@ CREATE TABLE IF NOT EXISTS subidas (
     error TEXT,
     creado TEXT NOT NULL,
     actualizado TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS transcripciones (
+    subida_id INTEGER PRIMARY KEY REFERENCES subidas(id),
+    idioma TEXT,
+    duracion REAL,
+    texto TEXT NOT NULL,
+    scribe TEXT NOT NULL,
+    creado TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS frases (
+    subida_id INTEGER NOT NULL REFERENCES subidas(id),
+    n INTEGER NOT NULL,
+    inicio REAL NOT NULL,
+    fin REAL NOT NULL,
+    texto TEXT NOT NULL,
+    PRIMARY KEY (subida_id, n)
+);
+CREATE TABLE IF NOT EXISTS capitulos (
+    id TEXT PRIMARY KEY,
+    subida_id INTEGER NOT NULL REFERENCES subidas(id),
+    titulo TEXT NOT NULL,
+    resumen TEXT NOT NULL,
+    inicio REAL NOT NULL,
+    fin REAL NOT NULL,
+    texto TEXT NOT NULL,
+    datos TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS historias (
+    id TEXT PRIMARY KEY,
+    subida_id INTEGER NOT NULL REFERENCES subidas(id),
+    titulo TEXT NOT NULL,
+    resumen TEXT NOT NULL,
+    datos TEXT NOT NULL
 );
 """
 
@@ -230,4 +264,65 @@ class Almacen:
 
     def borrar_subida(self, subida_id: int) -> None:
         with closing(self._conexion()) as con, con:
+            for tabla in ("frases", "transcripciones", "capitulos", "historias"):
+                con.execute(f"DELETE FROM {tabla} WHERE subida_id = ?", (subida_id,))
             con.execute("DELETE FROM subidas WHERE id = ?", (subida_id,))
+
+    # --- Transcripción y capítulos (copia consultable de los JSON) ----------
+
+    def guardar_transcripcion(self, subida_id: int, scribe: dict, frases: list[dict]) -> None:
+        """Sustituye la transcripción y las frases de la subida, en una transacción."""
+        texto = scribe.get("text") or " ".join(f["text"] for f in frases)
+        with closing(self._conexion()) as con, con:
+            con.execute("DELETE FROM frases WHERE subida_id = ?", (subida_id,))
+            con.execute("DELETE FROM transcripciones WHERE subida_id = ?", (subida_id,))
+            con.execute(
+                "INSERT INTO transcripciones (subida_id, idioma, duracion, texto, scribe, creado) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (subida_id, scribe.get("language_code"), scribe.get("audio_duration_secs"), texto,
+                 json.dumps(scribe, ensure_ascii=False), _ahora()),
+            )
+            con.executemany(
+                "INSERT INTO frases (subida_id, n, inicio, fin, texto) VALUES (?, ?, ?, ?, ?)",
+                [(subida_id, f["id"], f["start"], f["end"], f["text"]) for f in frases],
+            )
+
+    def transcripcion(self, subida_id: int) -> dict | None:
+        with closing(self._conexion()) as con:
+            fila = con.execute(
+                "SELECT idioma, duracion, texto FROM transcripciones WHERE subida_id = ?", (subida_id,)
+            ).fetchone()
+            if not fila:
+                return None
+            frases = con.execute(
+                "SELECT n, inicio, fin, texto FROM frases WHERE subida_id = ? ORDER BY n", (subida_id,)
+            ).fetchall()
+        return {"idioma": fila[0], "duracion": fila[1], "texto": fila[2],
+                "frases": [{"n": n, "inicio": i, "fin": f, "texto": t} for n, i, f, t in frases]}
+
+    def guardar_capitulos(self, subida_id: int, temas: list[dict], historias: list[dict]) -> None:
+        """Sustituye los capítulos e historias de la subida, en una transacción."""
+        def datos(d: dict) -> str:
+            return json.dumps(d, ensure_ascii=False)
+
+        with closing(self._conexion()) as con, con:
+            con.execute("DELETE FROM capitulos WHERE subida_id = ?", (subida_id,))
+            con.execute("DELETE FROM historias WHERE subida_id = ?", (subida_id,))
+            con.executemany(
+                "INSERT INTO capitulos (id, subida_id, titulo, resumen, inicio, fin, texto, datos) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                [(t["id"], subida_id, t["title"], t["summary"], t["start"], t["end"],
+                  t["transcript_text"], datos(t)) for t in temas],
+            )
+            con.executemany(
+                "INSERT INTO historias (id, subida_id, titulo, resumen, datos) VALUES (?, ?, ?, ?, ?)",
+                [(h["id"], subida_id, h["title"], h["summary"], datos(h)) for h in historias],
+            )
+
+    def capitulos(self, subida_id: int) -> list[dict]:
+        with closing(self._conexion()) as con:
+            filas = con.execute(
+                "SELECT id, titulo, resumen, inicio, fin, texto FROM capitulos "
+                "WHERE subida_id = ? ORDER BY inicio", (subida_id,)
+            ).fetchall()
+        return [dict(zip(("id", "titulo", "resumen", "inicio", "fin", "texto"), f)) for f in filas]

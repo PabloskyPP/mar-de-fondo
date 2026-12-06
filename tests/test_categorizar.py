@@ -246,6 +246,13 @@ def test_subida_llega_a_categorizado(tmp_path, video_corto):
         s = _subida(c)
         assert s.estado == "categorizado" and s.error is None
         assert modelo.claves == ["sk-or-v1-abcdWXYZ"] and modelo.llamadas == 1
+        # Lo que escribe en disco es lo mismo que guarda en la base de datos
+        raiz0 = c.app.state.ajustes.subidas_ruta
+        en_disco = [t for t in json.loads((raiz0 / "temas.json").read_text()) if t["interview_id"] == "Maria_Prueba"]
+        bd = c.app.state.almacen.capitulos(s.id)
+        assert [(x["id"], x["titulo"], x["inicio"], x["fin"]) for x in bd] == \
+            [(t["id"], t["title"], t["start"], t["end"]) for t in sorted(en_disco, key=lambda t: t["start"])]
+        assert len(bd) == 9
         r = c.get("/entrevista/Maria_Prueba")
         assert r.status_code == 200 and "A escola de palillo da Falaxe" in r.text
         raiz = c.app.state.ajustes.subidas_ruta
@@ -341,3 +348,20 @@ def test_anotacion_a_medias_no_vale(tmp_path, video_corto):
         (carpeta / "Maria_Prueba.anotacion.json").write_text("{", encoding="utf-8")
         c.app.state.cola.procesar_pendientes()
         assert _subida(c).estado == "categorizado" and modelo.llamadas == 1
+
+
+def test_segmentador_devuelve_temas_e_historias_que_escribe(tmp_path):
+    ajustes = Ajustes(_env_file=None, subidas_dir=tmp_path / "subidas", secreto="s", min_libre_bytes=0,
+                      buscador="off", cola_automatica=False)
+    from types import SimpleNamespace
+    subida = SimpleNamespace(interview_id="Maria_Prueba", persona="María Prueba")
+    texto = json.dumps(ANOTACION)
+    segmentar = segmentador_openrouter(ajustes, llamar_factory=lambda clave: lambda msgs: texto)
+    temas, historias = segmentar(SCRIBE, subida, "k")
+    raiz = ajustes.subidas_ruta
+    assert temas == json.loads((raiz / "temas.json").read_text(encoding="utf-8"))
+    assert historias == json.loads((raiz / "historias.json").read_text(encoding="utf-8"))
+    assert len(temas) == 9 and len(historias) == 4
+    # Con la anotación ya en disco (reanudación) devuelve lo mismo
+    temas2, historias2 = segmentar(SCRIBE, subida, "k")
+    assert (temas2, historias2) == (temas, historias)

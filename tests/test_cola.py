@@ -209,6 +209,7 @@ class _Segmentador:
         self.llamadas += 1
         if self.error:
             raise self.error
+        return [], []
 
 
 @requiere_ffmpeg
@@ -346,3 +347,46 @@ def test_respuesta_de_scribe_sin_palabras_da_error_y_no_se_guarda(tmp_path, vide
             assert s.estado == "error"
             assert s.error == "ElevenLabs devolvió una respuesta sin palabras"
             assert not list((c.app.state.ajustes.subidas_ruta).rglob("Maria_Prueba*.json"))
+
+
+# --- Transcripción y capítulos en la base de datos -----------------------------
+
+class _SegmentadorConTema:
+    def __call__(self, scribe, subida, clave):
+        tema = {"id": f"{subida.interview_id}_seg01", "title": "Un tema", "summary": "Resumen",
+                "start": 0.0, "end": 5.0, "transcript_text": "texto"}
+        return [tema], [{"id": f"{subida.interview_id}_hist01", "title": "H", "summary": "S"}]
+
+
+@requiere_ffmpeg
+def test_categorizada_queda_en_la_base_de_datos(tmp_path, video_corto):
+    with _cliente(tmp_path, Falso(), _SegmentadorConTema()) as c:
+        _subir(c, video_corto)
+        c.app.state.cola.procesar_pendientes()
+        s = _subida(c)
+        assert s.estado == "categorizado"
+        t = c.app.state.almacen.transcripcion(s.id)
+        assert t["frases"] and t["idioma"] == SCRIBE.get("language_code")
+        assert [x["titulo"] for x in c.app.state.almacen.capitulos(s.id)] == ["Un tema"]
+
+
+@requiere_ffmpeg
+def test_reanudada_con_transcripcion_en_disco_queda_en_la_base(tmp_path, video_corto):
+    class Prohibido:
+        def __call__(self, wav, idioma, clave):
+            raise AssertionError("no debe pagar a Scribe")
+
+    with _cliente(tmp_path, Falso()) as c:
+        _subir(c, video_corto)
+        c.app.state.cola.procesar_pendientes()
+        s = _subida(c)
+        assert c.app.state.almacen.transcripcion(s.id)["frases"]
+    # Misma carpeta, base de datos sin la transcripción (p. ej. subida anterior a esta función)
+    import sqlite3
+    with sqlite3.connect(c.app.state.almacen.ruta_db) as con:
+        con.execute("DELETE FROM frases")
+        con.execute("DELETE FROM transcripciones")
+        con.execute("UPDATE subidas SET estado = 'subido'")
+    with _cliente(tmp_path, Prohibido()) as c2:
+        c2.app.state.cola.procesar_pendientes()
+        assert c2.app.state.almacen.transcripcion(s.id)["frases"]

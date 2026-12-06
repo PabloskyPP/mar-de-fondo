@@ -11,12 +11,13 @@ from ..jsonatomico import escribir_json, leer_json_valido
 from ..subidas import Almacen, Subida
 from . import salida
 from .audio import ErrorProceso, extraer_audio
+from .categorizar import frases_desde_scribe
 from .scribe import Transcriptor
 
 log = logging.getLogger("mardefondo.cola")
 
-# (respuesta de Scribe, subida, clave de OpenRouter): escribe capítulos e historias.
-Segmentador = Callable[[dict, Subida, str], None]
+# (respuesta de Scribe, subida, clave de OpenRouter): escribe capítulos e historias y los devuelve.
+Segmentador = Callable[[dict, Subida, str], tuple[list[dict], list[dict]]]
 
 
 class Cola:
@@ -78,6 +79,7 @@ class Cola:
         # Con la transcripción en disco, el registro se repite siempre (es idempotente):
         # si el proceso murió justo después de guardarla, aquí se completa.
         salida.registrar_video(self.ajustes, subida.interview_id, subida.persona, subida.video)
+        self.almacen.guardar_transcripcion(subida.id, transcripcion, frases_desde_scribe(transcripcion))
         if self.almacen.subida(subida.id).estado in ("subido", "audio"):
             self.almacen.cambiar_estado(subida.id, "transcrito")
         self._terminar()
@@ -88,7 +90,8 @@ class Cola:
         # Tarea 6: segmentar con OpenRouter.
         if not clave_openrouter:
             raise ErrorProceso("Falta la clave de OpenRouter")
-        self.segmentador(transcripcion, subida, clave_openrouter)
+        temas, historias = self.segmentador(transcripcion, subida, clave_openrouter)
+        self.almacen.guardar_capitulos(subida.id, temas, historias)
         self.almacen.cambiar_estado(subida.id, "categorizado")
         self._terminar()
 

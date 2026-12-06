@@ -372,6 +372,27 @@ $env:MDF_SECRETO = "una frase larga"; $env:MDF_TRANSCRIPTOR = "falso"
 .\.venv\Scripts\python.exe -m uvicorn app.main:app
 ```
 
+### Base de datos
+
+Además de los JSON (que leen el catálogo y el reproductor), cada subida deja una copia
+consultable en `subidas.db`, dentro de `MDF_SUBIDAS_DIR`. Se escribe en el mismo paso que los JSON
+y las tablas se crean solas al abrir una base ya existente.
+
+| Tabla | Qué guarda |
+|---|---|
+| `usuarios` | Cuentas, contraseña con hash y claves cifradas. |
+| `subidas` | Una fila por vídeo: persona, idioma, estado y error. |
+| `transcripciones` | Una por subida: idioma, duración, texto completo y la respuesta de Scribe tal cual (`scribe`). |
+| `frases` | La transcripción dividida en frases con su inicio y fin en segundos. |
+| `capitulos` | Los capítulos: título, resumen, tiempos, texto y el registro entero (`datos`, JSON). |
+| `historias` | Las historias: título, resumen y el registro entero (`datos`, JSON). |
+
+```bash
+sqlite3 datos/subidas/subidas.db \
+  "select s.persona, f.inicio, f.texto from frases f join subidas s on s.id = f.subida_id
+   where f.texto like '%palillo%' order by f.subida_id, f.n;"
+```
+
 ### Formato de la petición a ElevenLabs
 
 La petición a Scribe (modelo `scribe_v2`, tiempos por palabra, `language_code` `glg` o `spa`) se
