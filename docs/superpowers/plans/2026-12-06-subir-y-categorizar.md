@@ -667,6 +667,39 @@ Las partes HITL las hace Agus; el agente prepara los ficheros y la lista de paso
 
 ---
 
+### Task 10 (tarea 10): transcripción y capítulos también en la base de datos (añadida el 06/12)
+
+Pedido por Agus el 06/12: «guarda la transcript en la db tb, para poder después hacer más cosas con eso». El mentor pide para la reunión: subir un vídeo, que se transcriba con IA y se guarde en la base de datos automáticamente. Los JSON en disco se quedan como están (el catálogo y el reproductor los leen); la base de datos es una copia consultable, escrita en el mismo paso.
+
+**Files:**
+- Modify: `app/subidas.py` (esquema y métodos), `app/proceso/cola.py`, `app/proceso/categorizar.py` (y el segmentador falso de `MDF_TRANSCRIPTOR=falso`, donde esté), `README.md`
+- Test: `tests/test_subidas.py`, `tests/test_cola.py`, `tests/test_categorizar.py`
+
+**Interfaces:**
+- Esquema nuevo en `_ESQUEMA` (con `CREATE TABLE IF NOT EXISTS`, así una `subidas.db` existente se completa sola al abrirla):
+  - `transcripciones(subida_id INTEGER PRIMARY KEY REFERENCES subidas(id), idioma TEXT, duracion REAL, texto TEXT NOT NULL, scribe TEXT NOT NULL, creado TEXT NOT NULL)` — `idioma` = `language_code` de Scribe; `duracion` = `audio_duration_secs`; `texto` = el `text` de Scribe o, si no viene, las frases unidas con espacio; `scribe` = el JSON de Scribe tal cual (`json.dumps(..., ensure_ascii=False)`).
+  - `frases(subida_id INTEGER NOT NULL REFERENCES subidas(id), n INTEGER NOT NULL, inicio REAL NOT NULL, fin REAL NOT NULL, texto TEXT NOT NULL, PRIMARY KEY (subida_id, n))` — una fila por frase de `frases_desde_scribe` (`n` = su `id`).
+  - `capitulos(id TEXT PRIMARY KEY, subida_id INTEGER NOT NULL REFERENCES subidas(id), titulo TEXT NOT NULL, resumen TEXT NOT NULL, inicio REAL NOT NULL, fin REAL NOT NULL, texto TEXT NOT NULL, datos TEXT NOT NULL)` — de cada tema de `resolver`: `id`, `title`, `summary`, `start`, `end`, `transcript_text`, y el dict entero en `datos` (JSON).
+  - `historias(id TEXT PRIMARY KEY, subida_id INTEGER NOT NULL REFERENCES subidas(id), titulo TEXT NOT NULL, resumen TEXT NOT NULL, datos TEXT NOT NULL)`.
+- `Almacen.guardar_transcripcion(subida_id: int, scribe: dict, frases: list[dict]) -> None`: sustituye (borra y escribe) la fila de `transcripciones` y las `frases` de esa subida en una sola transacción. Idempotente.
+- `Almacen.transcripcion(subida_id: int) -> dict | None`: `{"idioma", "duracion", "texto", "frases": [{"n", "inicio", "fin", "texto"}]}` ordenado por `n`.
+- `Almacen.guardar_capitulos(subida_id: int, temas: list[dict], historias: list[dict]) -> None`: sustituye los capítulos e historias de esa subida en una transacción.
+- `Almacen.capitulos(subida_id: int) -> list[dict]`: `[{"id", "titulo", "resumen", "inicio", "fin", "texto"}]` ordenado por `inicio`.
+- `Almacen.borrar_subida` borra también sus filas de las cuatro tablas (misma transacción).
+- El segmentador devuelve `(temas, historias)` (hoy devuelve `None`); la cola los guarda con `guardar_capitulos` antes de pasar a `categorizado`. El falso hace lo mismo.
+- La cola, justo donde llama a `salida.registrar_video` (paso idempotente que se repite también al reanudar), llama a `almacen.guardar_transcripcion(subida.id, transcripcion, frases_desde_scribe(transcripcion))`. Así una subida que se reanuda con la transcripción ya en disco también queda en la base de datos, sin volver a pagar a Scribe.
+
+- [ ] **Step 1: tests que fallan**
+  - `test_subidas.py`: guardar_transcripcion y leerla (texto, idioma, duración, frases en orden); guardarla dos veces deja una sola fila y las frases de la segunda; con un Scribe sin `text`, `texto` son las frases unidas; guardar_capitulos y capitulos ordenados por inicio, y sustituir; borrar_subida deja las cuatro tablas sin filas de esa subida; abrir una `subidas.db` creada con el esquema viejo (solo usuarios y subidas) crea las tablas nuevas sin perder datos.
+  - `test_cola.py`: con el transcriptor y segmentador falsos, una subida que acaba en `categorizado` tiene `transcripcion(id)` con frases y `capitulos(id)` no vacío; una subida reanudada con la transcripción ya en disco (transcriptor que falla si se le llama) queda con su transcripción en la base de datos.
+  - `test_categorizar.py`: el segmentador devuelve los mismos temas e historias que escribe en `temas.json`/`historias.json`.
+- [ ] **Step 2: ver que fallan** — `.venv/bin/python -m pytest tests/test_subidas.py tests/test_cola.py tests/test_categorizar.py -q`
+- [ ] **Step 3: implementar** lo de Interfaces.
+- [ ] **Step 4: verde** — los tres ficheros y después la suite entera (`.venv/bin/python -m pytest -q`).
+- [ ] **Step 5: comprobación a mano** — con `MDF_TRANSCRIPTOR=falso` y una carpeta de subidas temporal, subir un vídeo corto por curl (como en la tarea 9) hasta «Listo» y enseñar en el informe la salida de `sqlite3 <subidas.db> "select subida_id, idioma, length(texto) from transcripciones; select count(*) from frases; select id, titulo from capitulos;"` (o lo mismo con el módulo `sqlite3` de Python si no hay CLI).
+- [ ] **Step 6: README** — una sección corta «Base de datos» con las seis tablas, qué guarda cada una y un ejemplo de consulta.
+- [ ] **Step 7: commit**
+
 ## Orden y el hito del 9/12
 
 Las tareas 1 a 5 bastan para el hito (subir y que se transcriba solo). Con la tarea 5 hecha se puede desplegar (tarea 8, paso 4) sin segmentador: las subidas se quedan en «Transcrito». Las tareas 6 y 7 se suman después sin cambiar el despliegue.
