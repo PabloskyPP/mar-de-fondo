@@ -7,6 +7,7 @@ Arranque local::
 
 from __future__ import annotations
 
+import json
 import logging
 import math
 import mimetypes
@@ -26,8 +27,10 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from .busqueda import TIPOS, Buscador, Corpus, ErrorBusqueda
 from .catalogo import Catalogo, Entrevista, cargar_catalogo
-from .config import Ajustes, obtener_ajustes
+from .config import RAIZ, Ajustes, obtener_ajustes
 from .panel import crear_router
+from .proceso.cola import Cola, Segmentador
+from .proceso.scribe import Transcriptor, transcribir_scribe
 from .subidas import Almacen
 from .reproduccion import Plan, construir_plan
 from .resultados import (
@@ -244,8 +247,26 @@ def _cortes_json(busqueda: Busqueda) -> list[dict[str, Any]]:
 # Aplicación
 # ---------------------------------------------------------------------------
 
-def crear_app(ajustes: Ajustes | None = None, buscador: Buscador | None = None) -> FastAPI:
+def _transcriptor_falso() -> Transcriptor:
+    """Demo local (MDF_TRANSCRIPTOR=falso): devuelve siempre una transcripción de ejemplo."""
+    ruta = RAIZ / "tests" / "datos" / "segmentacion" / "scribe_pilar.json"
+
+    def transcribir(wav: Path, idioma: str, clave: str) -> dict:
+        return json.loads(ruta.read_text(encoding="utf-8"))
+
+    return transcribir
+
+
+def crear_app(
+    ajustes: Ajustes | None = None,
+    buscador: Buscador | None = None,
+    transcriptor: Transcriptor | None = None,
+    segmentador: Segmentador | None = None,
+) -> FastAPI:
     ajustes = ajustes or obtener_ajustes()
+    if transcriptor is None:
+        transcriptor = (_transcriptor_falso() if ajustes.transcriptor == "falso"
+                        else transcribir_scribe(ajustes.elevenlabs_url))
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -281,7 +302,17 @@ def crear_app(ajustes: Ajustes | None = None, buscador: Buscador | None = None) 
             else:
                 log.warning("  vídeo FALTA   %-30s espera «%s» (%s)",
                             e.interview_id, estado.esperado, estado.motivo)
-        yield
+
+        def al_terminar() -> None:
+            app.state.catalogo = cargar_catalogo(ajustes, app.state.busqueda.cortes)
+
+        app.state.cola = Cola(ajustes, app.state.almacen, transcriptor, segmentador, al_terminar)
+        if ajustes.cola_automatica:
+            app.state.cola.iniciar()
+        try:
+            yield
+        finally:
+            app.state.cola.parar()
 
     app = FastAPI(title="Mar de Fondo", docs_url="/api/docs", redoc_url=None,
                   openapi_url="/api/openapi.json", lifespan=lifespan)
@@ -291,7 +322,7 @@ def crear_app(ajustes: Ajustes | None = None, buscador: Buscador | None = None) 
         app.add_middleware(SessionMiddleware, secret_key=ajustes.secreto, session_cookie="mdf_sesion",
                            https_only=False, same_site="lax")
     app.state.almacen = Almacen(ajustes.subidas_ruta / "subidas.db", ajustes.secreto)
-    app.state.cola = None  # la cola real la pone la tarea 5
+    app.state.cola = None  # la crea el lifespan
 
     plantillas = Jinja2Templates(directory=str(DIRECTORIO_APP / "templates"))
     app.state.plantillas = plantillas

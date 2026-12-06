@@ -295,6 +295,13 @@ segundos. Un archivo ausente o con otro formato se ignora con un aviso en el reg
 Con `lugar` y `temas` aparecen los filtros de Catálogo y las entradas por tema de Inicio.
 Sin ellos no se muestra nada inventado.
 
+## Subidas: cola de proceso
+
+Al subir un vídeo desde el panel, un hilo extrae el audio y lo transcribe con
+ElevenLabs Scribe (`scribe_v2`); la entrevista se ve en cuanto hay transcripción.
+Para probarlo en local sin gastar créditos: `MDF_TRANSCRIPTOR=falso` (devuelve siempre
+`tests/datos/segmentacion/scribe_pilar.json`; solo para la demo local).
+
 ## Pendiente o fuera de esta fase
 
 Respuesta con citas por LLM («lectura asistida», segunda fase) · filtros de Resultados por

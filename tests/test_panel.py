@@ -80,6 +80,9 @@ def test_subir_avisa_a_la_cola(cliente_panel, video_corto):
         def avisar(self):
             Cola.avisos += 1
 
+        def parar(self):
+            pass
+
     cliente_panel.app.state.cola = Cola()
     entrar(cliente_panel)
     cliente_panel.post("/panel/claves", data=CLAVES)

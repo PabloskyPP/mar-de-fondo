@@ -1,0 +1,118 @@
+"""Cola de proceso: audio, transcripción y (tarea 6) capítulos. Un hilo, una subida cada vez."""
+
+from __future__ import annotations
+
+import logging
+import threading
+from typing import Callable
+
+from ..config import Ajustes
+from ..jsonatomico import escribir_json, leer_json
+from ..subidas import Almacen, Subida
+from . import salida
+from .audio import ErrorProceso, extraer_audio
+from .scribe import Transcriptor
+
+log = logging.getLogger("mardefondo.cola")
+
+# (respuesta de Scribe, subida, clave de OpenRouter): escribe capítulos e historias.
+Segmentador = Callable[[dict, Subida, str], None]
+
+
+class Cola:
+    def __init__(self, ajustes: Ajustes, almacen: Almacen, transcriptor: Transcriptor,
+                 segmentador: Segmentador | None, al_terminar: Callable[[], None]):
+        self.ajustes = ajustes
+        self.almacen = almacen
+        self.transcriptor = transcriptor
+        self.segmentador = segmentador
+        self.al_terminar = al_terminar
+        self._despertar = threading.Event()
+        self._parar = threading.Event()
+        self._hilo: threading.Thread | None = None
+
+    def _terminar(self) -> None:
+        try:
+            self.al_terminar()
+        except Exception:
+            log.exception("No se pudo recargar el catálogo")
+
+    def procesar(self, subida: Subida) -> None:
+        """Hace los pasos que faltan. Nunca lanza: cualquier fallo deja la subida en «error»."""
+        try:
+            self._pasos(subida)
+        except ErrorProceso as exc:
+            self._fallar(subida, str(exc))
+        except Exception as exc:
+            log.exception("Error inesperado procesando %s", subida.interview_id)
+            self._fallar(subida, f"Error inesperado: {type(exc).__name__}")
+
+    def _fallar(self, subida: Subida, motivo: str) -> None:
+        try:
+            self.almacen.cambiar_estado(subida.id, "error", motivo)
+        except Exception:
+            log.exception("No se pudo guardar el error de %s", subida.interview_id)
+        self._terminar()
+
+    def _pasos(self, subida: Subida) -> None:
+        raiz = self.ajustes.subidas_ruta
+        clave_eleven, clave_openrouter = self.almacen.claves(subida.usuario_id)
+
+        wav = raiz / "audio" / f"{subida.interview_id}.wav"
+        if not wav.exists():
+            extraer_audio(raiz / "videos" / subida.video, wav)
+            self.almacen.cambiar_estado(subida.id, "audio")
+
+        ruta = salida.ruta_transcripcion(self.ajustes, subida.interview_id)
+        if not ruta.exists():
+            if not clave_eleven:
+                raise ErrorProceso("Falta la clave de ElevenLabs")
+            respuesta = self.transcriptor(wav, subida.idioma, clave_eleven)
+            escribir_json(ruta, respuesta)
+            salida.registrar_video(self.ajustes, subida.interview_id, subida.persona, subida.video)
+            self.almacen.cambiar_estado(subida.id, "transcrito")
+            self._terminar()
+
+        if self.segmentador is None:
+            if self.almacen.subida(subida.id).estado != "transcrito":
+                self.almacen.cambiar_estado(subida.id, "transcrito")
+            return
+
+        # Tarea 6: segmentar con OpenRouter.
+        if not clave_openrouter:
+            raise ErrorProceso("Falta la clave de OpenRouter")
+        self.segmentador(leer_json(ruta, {}), subida, clave_openrouter)
+        self.almacen.cambiar_estado(subida.id, "categorizado")
+        self._terminar()
+
+    def procesar_pendientes(self) -> None:
+        for subida in self.almacen.pendientes():
+            self.procesar(subida)
+
+    # --- Hilo ------------------------------------------------------------
+
+    def avisar(self) -> None:
+        self._despertar.set()
+
+    def iniciar(self) -> None:
+        if self._hilo and self._hilo.is_alive():
+            return
+        self._parar.clear()
+        self._hilo = threading.Thread(target=self._bucle, name="cola-mdf", daemon=True)
+        self._hilo.start()
+
+    def _bucle(self) -> None:
+        while not self._parar.is_set():
+            self._despertar.clear()  # antes de mirar: un aviso durante el proceso no se pierde
+            try:
+                self.procesar_pendientes()
+            except Exception:
+                log.exception("Fallo en la cola; sigue en marcha")
+            self._despertar.wait()
+
+    def parar(self) -> None:
+        self._parar.set()
+        self._despertar.set()
+        if self._hilo:
+            self._hilo.join(timeout=5)
+            self._hilo = None
