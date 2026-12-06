@@ -624,6 +624,49 @@ Las partes HITL las hace Agus; el agente prepara los ficheros y la lista de paso
 
 ---
 
+### Task 9 (tarea 9): subida por trozos (añadida el 06/12)
+
+**Por qué:** anceu-vps publica por túnel de Cloudflare, que rechaza cuerpos de más de 100 MB. Las entrevistas pesan de 0,5 a 2 GB. El navegador parte el vídeo y el servidor lo junta; cada petición lleva un trozo de como mucho `trozo_bytes`.
+
+**Ficheros:**
+- Crear: `app/trozos.py` (estado y montaje de subidas por trozos, sin FastAPI), `tests/test_trozos.py`, `tests/js/panel.test.js`
+- Modificar: `app/config.py`, `app/panel.py`, `app/static/js/panel.js`, `app/templates/panel.html`, `README.md`, `.env.example`
+
+**Interfaces:**
+- `Ajustes.trozo_bytes: int = 64 * 1024**2` (`MDF_TROZO_BYTES`).
+- `app/trozos.py`, todo bajo `subidas_ruta / "videos" / ".trozos" / <token>/` con `meta.json` (`usuario_id`, `persona`, `idioma`, `interview_id`, `ext`, `tamano`, `recibidos` (bytes), `creado`) y `video.parcial`:
+  - `iniciar(ajustes, usuario_id, persona, idioma, interview_id, ext, tamano) -> str` (token `secrets.token_urlsafe(24)`). Antes, borra las carpetas de trozos de más de 24 h.
+  - `estado(ajustes, token, usuario_id) -> dict | None` (None si no existe o es de otro usuario).
+  - `anadir_trozo(ajustes, token, usuario_id, n: int, datos: Iterable[bytes] | bytes) -> int`: el trozo `n` empieza en `n * trozo_bytes`. Si `n * trozo_bytes == recibidos`, lo escribe al final y devuelve los nuevos `recibidos`. Si `n * trozo_bytes < recibidos` (reenvío tras un corte), trunca el fichero a `n * trozo_bytes` y lo escribe de nuevo. Si deja un hueco, `ValueError("Falta un trozo anterior")`. Si el trozo pasa de `trozo_bytes` o el total pasa de `tamano`, `ValueError` y no escribe.
+  - `terminar(ajustes, token, usuario_id) -> Path`: comprueba `recibidos == tamano` (si no, `ValueError("La subida está incompleta")`), devuelve la ruta de `video.parcial`; el panel la trata igual que el `.parcial` de `/panel/subir` (es_video, `os.link` al destino, `crear_subida`, `avisar`) y después borra la carpeta del token. Reutilizar el código de `/panel/subir` sacando una función común; no duplicarlo.
+  - `cancelar(ajustes, token, usuario_id) -> None`.
+  - Un `threading.Lock` por proceso alrededor de leer y escribir `meta.json`.
+- Rutas (todas con sesión; 404 si el token no es del usuario):
+  - `POST /panel/subidas/iniciar` (JSON `persona`, `idioma`, `nombre`, `tamano`) → mismas validaciones que `/panel/subir` antes de recibir nada (claves, persona e id repetido sin distinguir mayúsculas, extensión, `tamano <= max_subida_bytes`, espacio libre ≥ `min_libre_bytes` + `tamano`) → `{"token", "trozo_bytes"}`; errores 400 `{"error": "<texto>"}` con los mismos textos de `/panel/subir`.
+  - `PUT /panel/subidas/{token}/trozos/{n}`: el cuerpo es el trozo en crudo; se lee con `request.stream()` directamente al fichero (sin multipart ni temporal). Responde `{"recibidos"}`. Si `Content-Length` pasa de `trozo_bytes`, 400 antes de leer.
+  - `POST /panel/subidas/{token}/terminar` → 200 `{"id", "interview_id"}` o 400 `{"error"}` (incompleta, no es vídeo, nombre ocupado).
+  - `DELETE /panel/subidas/{token}`.
+- `panel.js`: el formulario de subida usa trozos (`File.slice`). Una función pura `planTrozos(tamano, trozo) -> [{n, inicio, fin}]` exportada para la prueba de node. Cada trozo se reintenta hasta 3 veces con espera creciente; si falla, muestra el error y deja «Reintentar subida», que sigue desde `recibidos`. Barra de progreso (`<progress>`) y texto «Subiendo… 37 %». Al terminar, recarga la lista. El formulario sin JS sigue funcionando con `/panel/subir` para vídeos pequeños.
+
+- [ ] **Paso 1: pruebas que fallan** en `tests/test_trozos.py`, con `trozo_bytes` pequeño (p. ej. 64 KiB) y el `video_corto` de ffmpeg:
+  - subir en trozos en orden → `terminar` → la subida aparece como `subido` y el vídeo está en `videos/<id>.mp4`; no queda la carpeta `.trozos/<token>`.
+  - reenviar el mismo trozo dos veces (corte de red) → el resultado es idéntico byte a byte al original.
+  - trozo con hueco → 400 «Falta un trozo anterior»; trozo mayor que `trozo_bytes` → 400; total mayor que `tamano` → 400.
+  - `terminar` incompleto → 400 «La subida está incompleta».
+  - token de otro usuario → 404; sin sesión → 303 a `/panel/entrar`.
+  - `iniciar` con persona repetida, sin claves, extensión mala, `tamano` > máximo o sin espacio → 400 con los textos de siempre, y no crea carpeta.
+  - un `.mp4` que no es vídeo → `terminar` 400 «El fichero no es un vídeo» y no queda nada.
+  - carpetas de trozos de más de 24 h se borran al iniciar otra.
+  - `tests/js/panel.test.js`: `planTrozos(0, 10)` → `[]`; `planTrozos(25, 10)` → tres trozos con `fin` 10, 20, 25.
+- [ ] **Paso 2:** ejecutar y ver que fallan.
+- [ ] **Paso 3:** implementar.
+- [ ] **Paso 4:** `.venv/bin/python -m pytest -q` y `cd tests/js && npm test` en verde.
+- [ ] **Paso 5: comprobación a mano** con uvicorn, `MDF_TRANSCRIPTOR=falso`, `MDF_TROZO_BYTES=1048576` y un vídeo de unos 5 MB generado con ffmpeg: subir desde el navegador no es posible aquí, así que se simula con curl (`iniciar`, varios `PUT`, `terminar`) y se comprueba que llega a «Listo».
+- [ ] **Paso 6:** README: la subida va por trozos de `MDF_TROZO_BYTES` (64 MB por defecto, por debajo del límite de 100 MB de Cloudflare). Quitar el aviso de «decisión pendiente» y dejar una línea sobre el límite.
+- [ ] **Paso 7: commit.**
+
+---
+
 ## Orden y el hito del 9/12
 
 Las tareas 1 a 5 bastan para el hito (subir y que se transcriba solo). Con la tarea 5 hecha se puede desplegar (tarea 8, paso 4) sin segmentador: las subidas se quedan en «Transcrito». Las tareas 6 y 7 se suman después sin cambiar el despliegue.
