@@ -116,3 +116,9 @@ def entrar(cliente: TestClient) -> None:
     r = cliente.post("/panel/entrar", data={"email": EMAIL, "contrasena": CONTRASENA},
                      follow_redirects=False)
     assert r.status_code == 303, r.text
+
+
+@pytest.fixture(autouse=True)
+def _sin_pausa_en_login(monkeypatch):
+    """La pausa tras un login fallido haría lentas las pruebas."""
+    monkeypatch.setattr("app.panel.PAUSA_LOGIN_FALLIDO", 0)

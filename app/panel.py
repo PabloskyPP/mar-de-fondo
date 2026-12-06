@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import shutil
@@ -21,9 +22,11 @@ log = logging.getLogger("mardefondo.panel")
 EXTENSIONES = (".mp4", ".mov", ".mkv")
 TROZO = 1024 * 1024
 IDIOMAS = ("gl", "es")
+# Pausa tras un login fallido, contra la fuerza bruta (las pruebas la ponen a 0).
+PAUSA_LOGIN_FALLIDO = 1.0
 TEXTO_ESTADO = {
     "subido": "Subido, en cola",
-    "audio": "Extrayendo el audio",
+    "audio": "Extrayendo el audio y transcribiendo",
     "transcrito": "Transcrito, categorizando",
     "categorizado": "Listo",
     "error": "Error",
@@ -105,6 +108,7 @@ def crear_router(ajustes: Ajustes) -> APIRouter:
         u = await run_in_threadpool(
             request.app.state.almacen.autenticar, email, str(form.get("contrasena", "")))
         if u is None:
+            await asyncio.sleep(PAUSA_LOGIN_FALLIDO)
             return pagina(request, "panel_entrar.html",
                           {"error": "Email o contraseña incorrectos", "email": email})
         request.session.clear()
@@ -190,7 +194,10 @@ def crear_router(ajustes: Ajustes) -> APIRouter:
         interview_id = interview_id_de(persona)
         if not interview_id:
             return rechazo("Escribe el nombre de la persona entrevistada")
-        if almacen.existe_interview_id(interview_id) or request.app.state.catalogo.obtener(interview_id):
+        # Los ficheros se buscan sin distinguir mayúsculas: se compara igual aquí.
+        clave_id = interview_id.casefold()
+        if almacen.existe_interview_id(interview_id) or any(
+                e.interview_id.casefold() == clave_id for e in request.app.state.catalogo.todas()):
             return rechazo("Ya existe una entrevista con ese nombre")
         if idioma not in IDIOMAS:
             return rechazo("Elige el idioma de la entrevista")

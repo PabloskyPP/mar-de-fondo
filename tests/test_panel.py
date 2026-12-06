@@ -2,6 +2,7 @@ import pytest
 
 from tests.conftest import cliente_con_cuenta, entrar, hacer_cliente, requiere_ffmpeg
 
+EMAIL_X = "agus@example.org"
 CLAVES = {"elevenlabs": "sk_eleven_1234ABCD", "openrouter": "sk-or-v1-abcdWXYZ"}
 
 
@@ -226,3 +227,36 @@ def test_panel_con_secreto_cambiado_no_da_500(tmp_path):
         assert c.app.state.almacen.claves(1) == (None, None)
         assert c.get("/panel").status_code == 200
         assert c.get("/panel/claves").status_code == 200
+
+
+@requiere_ffmpeg
+def test_nombre_con_otras_mayusculas_choca_con_la_demo(cliente_panel, video_corto):
+    entrar(cliente_panel)
+    cliente_panel.post("/panel/claves", data=CLAVES)
+    r = _subir(cliente_panel, video_corto, persona="pilar barrientos conde 02 2")
+    assert r.status_code == 400 and "Ya existe una entrevista con ese nombre" in r.text
+    assert _ficheros_videos(cliente_panel) == []
+
+
+@requiere_ffmpeg
+def test_dos_subidas_con_distinta_capitalizacion(cliente_panel, video_corto):
+    entrar(cliente_panel)
+    cliente_panel.post("/panel/claves", data=CLAVES)
+    assert _subir(cliente_panel, video_corto, persona="Ana Pérez").status_code == 303
+    r = _subir(cliente_panel, video_corto, persona="ana pérez")
+    assert r.status_code == 400 and "Ya existe una entrevista con ese nombre" in r.text
+    assert len(_filas(cliente_panel)) == 1
+
+
+def test_login_fallido_espera_antes_de_responder(cliente_panel, monkeypatch):
+    pausas = []
+
+    async def dormir(s):
+        pausas.append(s)
+
+    monkeypatch.setattr("app.panel.PAUSA_LOGIN_FALLIDO", 1.0)
+    monkeypatch.setattr("app.panel.asyncio.sleep", dormir)
+    cliente_panel.post("/panel/entrar", data={"email": EMAIL_X, "contrasena": "no"})
+    assert pausas == [1.0]
+    cliente_panel.post("/panel/entrar", data={"email": EMAIL_X, "contrasena": "contrasena-larga"})
+    assert pausas == [1.0]
