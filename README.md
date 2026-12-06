@@ -321,7 +321,10 @@ y lo divide en capítulos e historias. **Las entrevistas subidas no entran en el
     al menos 5 GB libres para aceptar una subida. Nada de esto se escribe en `datos/demo`.
   - `MDF_MODELO_SEGMENTACION`: modelo de OpenRouter para los capítulos (por defecto `anthropic/claude-sonnet-5.5`).
   - `MDF_COOKIE_SEGURA`: `true` detrás de https (cookie de sesión «Secure»); `false` (por defecto) en local con http.
-- Formatos `.mp4`, `.mov` o `.mkv`, como mucho 2 GB.
+- Formatos `.mp4`, `.mov` o `.mkv`, como mucho 2 GB. Algunos MKV y MOV pueden no reproducirse en
+  Safari o Firefox; MP4 (H.264/AAC) es la opción segura.
+- Las subidas solo se procesan (y se retoman al reiniciar) con `MDF_COLA_AUTOMATICA=true` (el valor
+  por defecto); con `false` se quedan en «Subido, en cola».
 
 ### Crear una cuenta
 
@@ -347,7 +350,7 @@ Necesita un terminal interactivo (pide la contraseña dos veces):
 | Se ve | Qué pasa |
 |---|---|
 | Subido, en cola | El vídeo está guardado y espera turno. |
-| Extrayendo el audio | ffmpeg saca el audio. |
+| Extrayendo el audio y transcribiendo | ffmpeg saca el audio y ElevenLabs Scribe lo transcribe. |
 | Transcrito, categorizando | ElevenLabs Scribe ya devolvió el texto; OpenRouter está creando los capítulos. |
 | Listo | Hay transcripción, capítulos e historias; la entrevista aparece en el catálogo. |
 | Error | Algo falló; el motivo se ve en la fila (p. ej. «La clave de ElevenLabs no es válida»). |
@@ -377,12 +380,18 @@ la primera prueba real (ver abajo) y corregirla si ElevenLabs responde otra cosa
 
 ### Despliegue en el servidor
 
+> **Aviso (decisión pendiente, antes de la primera subida real):** si el panel se sirve a través de
+> Cloudflare (túnel o proxy), Cloudflare rechaza los cuerpos de petición de más de 100 MB (planes
+> Free y Pro) antes de que lleguen a la aplicación, así que los vídeos reales de las entrevistas no
+> se podrán subir por esa vía. Hay que decidir cómo se publica el panel (p. ej. sin pasar por
+> Cloudflare para `/panel/subir`) antes de la primera subida real.
+
 Plantilla: `despliegue/mar-de-fondo.service`. Pasos para quien despliega (no los hace el código):
 
 - [ ] Instalar ffmpeg y el entorno (`python -m venv .venv` + `pip install -e .`) en el servidor.
 - [ ] Crear el fichero de entorno fuera del repo con `MDF_SECRETO`, `MDF_SUBIDAS_DIR` (disco con
       espacio, fuera del repo), `MDF_VIDEOS_DIR` y `MDF_COOKIE_SEGURA=true`.
-- [ ] Crear `<MDF_SUBIDAS_DIR>/tmp` y poner `Environment=TMPDIR=` apuntando ahí en la unidad
+- [ ] Crear `<MDF_SUBIDAS_DIR>/tmp` (la plantilla ya lo hace con `ExecStartPre`) y poner `Environment=TMPDIR=` apuntando ahí en la unidad
       (Starlette guarda las subidas de hasta 2 GB en el directorio temporal del sistema; si es
       un disco pequeño, la subida falla).
 - [ ] Copiar y adaptar la unidad de systemd; `systemctl daemon-reload && systemctl enable --now mar-de-fondo`.
