@@ -43,6 +43,10 @@ def transcribir_scribe(url: str) -> Transcriptor:
             raise ErrorProceso("La clave de ElevenLabs no es válida")
         if r.status_code != 200:
             log.warning("ElevenLabs respondió %s: %s", r.status_code, r.text[:200])
+            if r.status_code == 429:
+                raise ErrorProceso("ElevenLabs: demasiadas peticiones o sin cuota; espera un rato")
+            if 400 <= r.status_code < 500:
+                raise ErrorProceso("ElevenLabs rechazó la petición; avisa al equipo técnico")
             raise ErrorProceso(NO_DISPONIBLE)
         try:
             return r.json()

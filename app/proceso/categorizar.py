@@ -283,6 +283,10 @@ def llamar_openrouter(url: str, modelo: str, clave: str, esquema: dict) -> Llama
             raise ErrorProceso("La cuenta de OpenRouter no tiene saldo")
         if r.status_code != 200:
             log.warning("OpenRouter respondió %s: %s", r.status_code, r.text[:200])
+            if r.status_code == 429:
+                raise ErrorProceso("OpenRouter: demasiadas peticiones o sin cuota; espera un rato")
+            if 400 <= r.status_code < 500:
+                raise ErrorProceso("OpenRouter rechazó la petición; avisa al equipo técnico")
             raise ErrorProceso(NO_DISPONIBLE)
         try:
             eleccion = r.json()["choices"][0]

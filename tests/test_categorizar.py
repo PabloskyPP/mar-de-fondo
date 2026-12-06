@@ -172,6 +172,12 @@ def test_llamar_openrouter_peticion(monkeypatch):
         200, {"choices": [{"message": {"content": "{"}, "finish_reason": "length"}]}))
     with pytest.raises(ErrorProceso, match="La respuesta del modelo se cortó"):
         llamar([])
+    monkeypatch.setattr(httpx, "post", lambda url, **kw: _Resp(429))
+    with pytest.raises(ErrorProceso, match=r"^OpenRouter: demasiadas peticiones o sin cuota; espera un rato$"):
+        llamar([])
+    monkeypatch.setattr(httpx, "post", lambda url, **kw: _Resp(400, texto="mal"))
+    with pytest.raises(ErrorProceso, match=r"^OpenRouter rechazó la petición; avisa al equipo técnico$"):
+        llamar([])
     monkeypatch.setattr(httpx, "post", lambda url, **kw: _Resp(500, texto="x" * 500))
     with pytest.raises(ErrorProceso, match=r"^OpenRouter no está disponible ahora; inténtalo más tarde$"):
         llamar([])

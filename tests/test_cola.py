@@ -181,6 +181,12 @@ def test_transcribir_scribe_peticion(monkeypatch, tmp_path):
     monkeypatch.setattr(httpx, "post", lambda url, **kw: _Respuesta(401))
     with pytest.raises(ErrorProceso, match="La clave de ElevenLabs no es válida"):
         t(wav, "gl", "mala")
+    monkeypatch.setattr(httpx, "post", lambda url, **kw: _Respuesta(429))
+    with pytest.raises(ErrorProceso, match=r"^ElevenLabs: demasiadas peticiones o sin cuota; espera un rato$"):
+        t(wav, "gl", "k")
+    monkeypatch.setattr(httpx, "post", lambda url, **kw: _Respuesta(400, "mal"))
+    with pytest.raises(ErrorProceso, match=r"^ElevenLabs rechazó la petición; avisa al equipo técnico$"):
+        t(wav, "gl", "k")
     monkeypatch.setattr(httpx, "post", lambda url, **kw: _Respuesta(500, "x" * 500))
     with pytest.raises(ErrorProceso, match=r"^ElevenLabs no está disponible ahora; inténtalo más tarde$"):
         t(wav, "gl", "k")
