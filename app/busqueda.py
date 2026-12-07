@@ -366,8 +366,9 @@ class Buscador:
         if sin:
             return ("faltan dependencias del buscador (" + ", ".join(sin)
                     + "); instala con: pip install -e \".[busqueda]\"")
-        if not local and not self._codificador and not a.openrouter_clave:
-            return "falta MDF_OPENROUTER_CLAVE para vectorizar las consultas"
+        if not local and not self._codificador and not a.openrouter_clave.strip():
+            return ("falta la clave de OpenRouter del servidor (MDF_OPENROUTER_CLAVE) para vectorizar "
+                    "las consultas; o pon MDF_EMBEDDINGS=local")
         return None
 
     @property

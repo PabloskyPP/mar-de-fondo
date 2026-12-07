@@ -323,6 +323,11 @@ def crear_app(
         app.state.corpus = buscador.corpus if buscador is not None else Corpus.cargar(ajustes)
         app.state.buscador = buscador or Buscador(ajustes, app.state.corpus)
 
+        if (ajustes.embeddings.strip().lower() != "local" and not ajustes.openrouter_clave.strip()
+                and buscador is None):
+            log.warning("MDF_EMBEDDINGS=openrouter pero falta MDF_OPENROUTER_CLAVE: el buscador en "
+                        "directo queda desactivado y /resultados usa solo la búsqueda guardada. "
+                        "Pon la clave del servidor o MDF_EMBEDDINGS=local.")
         motivo = app.state.buscador.motivo_no_disponible()
         if motivo:
             log.warning("Buscador en directo NO disponible: %s. Se usa la búsqueda guardada.", motivo)

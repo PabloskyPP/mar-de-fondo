@@ -22,6 +22,7 @@ np = pytest.importorskip("numpy")
 
 from app import busqueda as bq
 from app.config import Ajustes
+from app.config import Ajustes
 from tests.conftest import DEMO, SUBIDAS_AUSENTES, hacer_cliente
 
 REFERENCIA = json.loads((DEMO / "busqueda_referencia.json").read_text(encoding="utf-8"))
@@ -463,3 +464,31 @@ def test_con_embeddings_openrouter_no_hace_falta_sentence_transformers(tmp_path,
     assert "MDF_OPENROUTER_CLAVE" in bq.Buscador(sin_clave, bq.Corpus.cargar(sin_clave)).motivo_no_disponible()
     local = _ajustes(embeddings="local")
     assert "sentence_transformers" in bq.Buscador(local, bq.Corpus.cargar(local)).motivo_no_disponible()
+
+
+def _cliente_auto(**kw):
+    from fastapi.testclient import TestClient
+    from app.main import crear_app
+    from tests.conftest import SUBIDAS_AUSENTES
+    aj = Ajustes(_env_file=None, buscador="auto", cola_automatica=False,
+                 subidas_dir=SUBIDAS_AUSENTES, **kw)
+    return TestClient(crear_app(aj))
+
+
+def test_sin_clave_de_openrouter_avisa_y_el_api_dice_por_que(caplog):
+    with caplog.at_level("WARNING", logger="mardefondo"):
+        with _cliente_auto(embeddings="openrouter", openrouter_clave="") as c:
+            estado = c.get("/api/buscador").json()
+    assert estado["disponible"] is False
+    assert "MDF_OPENROUTER_CLAVE" in estado["motivo"]
+    assert any("falta MDF_OPENROUTER_CLAVE" in r.getMessage() and r.levelname == "WARNING"
+               for r in caplog.records)
+
+
+def test_con_clave_no_se_filtra_en_logs_ni_api(caplog):
+    clave = "sk-or-v1-SECRETA123"
+    with caplog.at_level("DEBUG"):
+        with _cliente_auto(embeddings="openrouter", openrouter_clave=clave) as c:
+            cuerpo = c.get("/api/buscador").text
+    assert clave not in cuerpo and clave not in caplog.text
+    assert not any("falta MDF_OPENROUTER_CLAVE" in r.getMessage() for r in caplog.records)
