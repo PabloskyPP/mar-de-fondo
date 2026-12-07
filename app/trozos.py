@@ -7,6 +7,7 @@ Está en la misma carpeta que los vídeos para poder enlazar (``os.link``) sin c
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import secrets
@@ -18,7 +19,11 @@ from typing import Iterable
 
 from .config import Ajustes
 
+log = logging.getLogger("mardefondo.trozos")
+
 CADUCIDAD = 24 * 3600
+EDAD_HUERFANOS = 3600  # un fichero más reciente puede ser de una petición en curso
+_VIDEO = re.compile(r"[^/]+\.(mp4|mov|mkv)", re.IGNORECASE)
 # token_urlsafe(24) da 32 caracteres del alfabeto urlsafe: nada más puede formar una ruta.
 _TOKEN = re.compile(r"[A-Za-z0-9_-]{32}")
 _cerrojo = threading.Lock()  # meta.json y el diccionario de cerrojos
@@ -62,8 +67,51 @@ def limpiar_caducadas(ajustes: Ajustes) -> None:
             ref = (c / "meta.json") if (c / "meta.json").exists() else c
             if c.is_dir() and ref.stat().st_mtime < limite:
                 shutil.rmtree(c, ignore_errors=True)
+                with _cerrojo:
+                    _cerrojos.pop(c.name, None)
         except OSError:
             continue
+
+
+def barrer_huerfanos(ajustes: Ajustes, almacen, edad: float = EDAD_HUERFANOS) -> list[Path]:
+    """Borra de ``videos/`` lo que quedó si el proceso murió a medias.
+
+    Son tres tipos de huérfano: ``<id>.<ext>`` sin fila en ``subidas``, ``<token>.parcial`` cuyo
+    token ya no es una subida por trozos activa y ``tmp*.parcial`` de ``/panel/subir``. Nunca toca
+    un vídeo con fila, una subida activa ni nada modificado hace menos de ``edad`` segundos (el
+    mtime es el del último byte escrito, que es de hace segundos cuando se enlaza o se registra).
+    Devuelve lo borrado.
+    """
+    carpeta = ajustes.subidas_ruta / "videos"
+    if not carpeta.is_dir():
+        return []
+    registrados = almacen.videos_registrados()
+    activos = {c.name for c in _raiz(ajustes).iterdir() if c.is_dir()} if _raiz(ajustes).is_dir() else set()
+    limite = time.time() - edad
+    borrados: list[Path] = []
+    for f in carpeta.iterdir():
+        try:
+            if not f.is_file() or f.is_symlink():
+                continue
+            nombre = f.name
+            if nombre.endswith(".parcial"):
+                base = nombre[:-len(".parcial")]
+                if _TOKEN.fullmatch(base):
+                    huerfano = base not in activos
+                else:
+                    huerfano = base.startswith("tmp")  # mkstemp: «tmp» y 8 caracteres
+            else:
+                huerfano = _VIDEO.fullmatch(nombre) and nombre not in registrados
+            if not huerfano:
+                continue
+            if f.stat().st_mtime >= limite:
+                continue
+            f.unlink()
+            borrados.append(f)
+            log.info("Huérfano borrado de la carpeta de subidas: %s", nombre)
+        except OSError as exc:
+            log.warning("No se pudo borrar %s: %s", f.name, exc)
+    return borrados
 
 
 def iniciar(ajustes: Ajustes, usuario_id: int, persona: str, idioma: str,

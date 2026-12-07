@@ -130,7 +130,7 @@ class Almacen:
         self.ruta_db = Path(ruta_db)
         self.secreto = secreto
         self.ruta_db.parent.mkdir(parents=True, exist_ok=True)
-        with self._conexion() as con:
+        with closing(self._conexion()) as con, con:
             con.executescript(_ESQUEMA)
 
     def _conexion(self) -> sqlite3.Connection:
@@ -262,6 +262,10 @@ class Almacen:
                 "UPDATE subidas SET estado = ?, error = ?, actualizado = ? WHERE id = ?",
                 (estado, error, _ahora(), subida_id),
             )
+
+    def videos_registrados(self) -> set[str]:
+        with closing(self._conexion()) as con:
+            return {f[0] for f in con.execute("SELECT video FROM subidas")}
 
     def existe_interview_id(self, interview_id: str) -> bool:
         with closing(self._conexion()) as con:

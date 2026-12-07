@@ -21,6 +21,7 @@ from .subidas import Subida, Usuario, interview_id_de
 log = logging.getLogger("mardefondo.panel")
 
 EXTENSIONES = (".mp4", ".mov", ".mkv")
+MAX_PERSONA = 120  # un nombre más largo no cabe como nombre de fichero
 TROZO = 1024 * 1024
 IDIOMAS = ("gl", "es")
 # Pausa tras un login fallido, contra la fuerza bruta (las pruebas la ponen a 0).
@@ -96,6 +97,8 @@ def crear_router(ajustes: Ajustes) -> APIRouter:
         """Comprobaciones comunes de las dos subidas. -> (error, interview_id, extensión)."""
         if not u.tiene_claves:
             return "Guarda antes tus claves de ElevenLabs y OpenRouter", "", ""
+        if len(persona) > MAX_PERSONA:
+            return "El nombre es demasiado largo", "", ""
         interview_id = interview_id_de(persona)
         if not interview_id:
             return "Escribe el nombre de la persona entrevistada", "", ""
@@ -299,6 +302,7 @@ def crear_router(ajustes: Ajustes) -> APIRouter:
         carpeta.mkdir(parents=True, exist_ok=True)
         # Primero se libera lo caducado: puede ser lo que ocupa el espacio que falta.
         await run_in_threadpool(trozos.limpiar_caducadas, ajustes)
+        await run_in_threadpool(trozos.barrer_huerfanos, ajustes, request.app.state.almacen)
         if shutil.disk_usage(carpeta).free < ajustes.min_libre_bytes + tamano:
             return fallo("No queda espacio en el servidor")
         if (carpeta / f"{interview_id}{extension}").exists():

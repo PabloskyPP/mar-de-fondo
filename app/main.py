@@ -29,6 +29,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from .busqueda import DIMENSION, TIPOS, Buscador, Corpus, ErrorBusqueda
 from .catalogo import Catalogo, Entrevista, cargar_catalogo
 from .config import RAIZ, Ajustes, obtener_ajustes
+from . import trozos
 from .panel import crear_router
 from .proceso.categorizar import segmentador_openrouter
 from .proceso.cola import Cola, Segmentador
@@ -333,6 +334,8 @@ def crear_app(
                     await run_in_threadpool(app.state.buscador.precargar)
                 except ErrorBusqueda as exc:
                     log.warning("No se pudo precargar el buscador: %s", exc)
+
+        await run_in_threadpool(trozos.barrer_huerfanos, ajustes, app.state.almacen)
 
         carpeta = ajustes.videos_ruta
         log.info("Búsqueda guardada: %d cortes, %d entrevistas.",
