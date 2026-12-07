@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -10,8 +11,13 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from app.config import RAIZ, Ajustes
-from app.main import crear_app
+# Antes de importar app.main (que hace «app = crear_app()» y crea subidas.db): las pruebas no
+# deben crear ni leer el datos/subidas del checkout.
+_SUBIDAS_PRUEBAS = tempfile.mkdtemp(prefix="mdf-pruebas-subidas-")
+os.environ["MDF_SUBIDAS_DIR"] = _SUBIDAS_PRUEBAS
+
+from app.config import RAIZ, Ajustes  # noqa: E402
+from app.main import crear_app  # noqa: E402
 
 DEMO = RAIZ / "datos" / "demo"
 TAMANO_VIDEO = 300_000
@@ -163,3 +169,7 @@ class Enviar:
         datos = [{"index": i, "embedding": (vector_de(t, self.dim) * 3).tolist()}
                  for i, t in enumerate(textos)]
         return Respuesta(datos={"data": list(reversed(datos))})
+
+
+def pytest_sessionfinish(session, exitstatus):
+    shutil.rmtree(_SUBIDAS_PRUEBAS, ignore_errors=True)
