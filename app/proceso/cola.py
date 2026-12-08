@@ -9,7 +9,7 @@ from typing import Callable
 from ..config import Ajustes
 from ..jsonatomico import escribir_json, leer_json_valido
 from ..subidas import Almacen, Subida
-from .. import vectores
+from .. import borrado, vectores
 from . import salida
 from .audio import ErrorProceso, extraer_audio
 from .categorizar import frases_desde_scribe
@@ -49,10 +49,28 @@ class Cola:
         try:
             self._pasos(subida)
         except ErrorProceso as exc:
-            self._fallar(subida, str(exc))
+            if not self._borrada(subida):
+                self._fallar(subida, str(exc))
         except Exception as exc:
-            log.exception("Error inesperado procesando %s", subida.interview_id)
-            self._fallar(subida, f"Error inesperado: {type(exc).__name__}")
+            if not self._borrada(subida):
+                log.exception("Error inesperado procesando %s", subida.interview_id)
+                self._fallar(subida, f"Error inesperado: {type(exc).__name__}")
+        else:
+            self._borrada(subida)
+
+    def _borrada(self, subida: Subida) -> bool:
+        """Si la borraron mientras se procesaba, quita lo que se haya escrito después."""
+        try:
+            if self.almacen.subida(subida.id) is not None:
+                return False
+            borrado.limpiar_borrada(self.ajustes, self.almacen, subida)
+            log.info("La subida %s se borró durante el proceso; se limpian sus restos", subida.interview_id)
+            if self.al_indexar:
+                self.al_indexar()
+        except Exception:
+            log.exception("No se pudieron limpiar los restos de %s", subida.interview_id)
+        self._terminar()
+        return True
 
     def _fallar(self, subida: Subida, motivo: str) -> None:
         try:
@@ -114,7 +132,7 @@ class Cola:
             self.almacen.guardar_vectores(
                 subida.id, [(i, tipo, matriz[n].tobytes()) for n, (i, tipo) in enumerate(zip(ids, tipos))],
                 self.ajustes.modelo_embeddings)
-        vectores.reconstruir_indice(self.ajustes, self.almacen)
+        vectores.reconstruir_indice(self.ajustes, self.almacen, subida.usuario_id)
         if self.al_indexar:
             try:
                 self.al_indexar()

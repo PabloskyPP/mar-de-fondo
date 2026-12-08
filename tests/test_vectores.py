@@ -178,8 +178,8 @@ def test_reconstruir_indice_con_dos_subidas(tmp_path):
     a.guardar_vectores(s1.id, _filas("Ana", 2, "tema") + _filas("Ana", 1, "historia"), "m")
     a.guardar_vectores(s2.id, _filas("Bea", 1, "tema") + _filas("Bea", 2, "historia"), "m")
     aj = _ajustes(tmp_path)
-    vz.reconstruir_indice(aj, a)
-    carpeta = aj.subidas_ruta / "indice"
+    vz.reconstruir_indice(aj, a, 1)
+    carpeta = aj.subidas_ruta / "indice" / "u1"
     for nombre, ids in (("temas", ["Ana_tema0", "Ana_tema1", "Bea_tema0"]),
                         ("historias", ["Ana_historia0", "Bea_historia0", "Bea_historia1"])):
         idx = faiss.read_index(str(carpeta / f"{nombre}.faiss"))
@@ -194,7 +194,23 @@ def test_reconstruir_indice_con_dos_subidas(tmp_path):
 def test_reconstruir_indice_sin_vectores(tmp_path):
     a, *_ = _almacen(tmp_path)
     aj = _ajustes(tmp_path)
-    vz.reconstruir_indice(aj, a)
-    carpeta = aj.subidas_ruta / "indice"
+    vz.reconstruir_indice(aj, a, 1)
+    carpeta = aj.subidas_ruta / "indice" / "u1"
     assert faiss.read_index(str(carpeta / "temas.faiss")).ntotal == 0
     assert json.loads((carpeta / "historias_mapa.json").read_text(encoding="utf-8")) == []
+
+
+def test_cada_cuenta_tiene_su_indice_y_sus_vectores(tmp_path):
+    a, s1, _ = _almacen(tmp_path)
+    otra = a.crear_usuario("otra@b.c", "contrasena-larga")
+    s3 = a.crear_subida(otra.id, "Ana_otra", "Ana", "gl", "Ana2.mp4")
+    a.guardar_vectores(s1.id, _filas("Ana", 1, "tema"), "m")
+    a.guardar_vectores(s3.id, _filas("Otra", 2, "tema"), "m")
+    assert [f[0] for f in a.vectores(1)] == ["Ana_tema0"]
+    assert [f[0] for f in a.vectores(otra.id)] == ["Otra_tema0", "Otra_tema1"]
+    aj = _ajustes(tmp_path)
+    vz.reconstruir_indice(aj, a, otra.id)
+    carpeta = aj.subidas_ruta / "indice" / f"u{otra.id}"
+    mapa = json.loads((carpeta / "temas_mapa.json").read_text(encoding="utf-8"))
+    assert [m["id"] for m in mapa] == ["Otra_tema0", "Otra_tema1"]
+    assert not (aj.subidas_ruta / "indice" / "u1").exists()

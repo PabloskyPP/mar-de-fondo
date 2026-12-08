@@ -55,6 +55,17 @@ def interview_id_de(persona: str) -> str:
     return re.sub(r"[^A-Za-z0-9]+", "_", sin_marcas).strip("_")
 
 
+def interview_id_interno(usuario_id: int, persona: str) -> str:
+    """Identificador interno de una entrevista subida: «u<cuenta>_<nombre>».
+
+    El nombre visible es ``persona``; el identificador lleva la cuenta delante para que dos
+    cuentas puedan subir entrevistas con el mismo nombre sin que choquen sus ficheros, capítulos
+    (``…_seg01``), historias (``…_hist01``) ni vectores. Vacío si el nombre no deja nada.
+    """
+    base = interview_id_de(persona)
+    return f"u{int(usuario_id)}_{base}" if base else ""
+
+
 _ESQUEMA = """
 CREATE TABLE IF NOT EXISTS usuarios (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -136,7 +147,14 @@ class Almacen:
     def _conexion(self) -> sqlite3.Connection:
         con = sqlite3.connect(self.ruta_db, timeout=10)
         con.execute("PRAGMA journal_mode=WAL")
+        # SQLite no aplica las claves foráneas si no se pide en cada conexión.
+        con.execute("PRAGMA foreign_keys = ON")
         return con
+
+    def errores_integridad(self) -> list[tuple]:
+        """Filas que incumplen una clave foránea (``PRAGMA foreign_key_check``). Vacío si todo cuadra."""
+        with closing(self._conexion()) as con:
+            return con.execute("PRAGMA foreign_key_check").fetchall()
 
     def _exigir_secreto(self) -> None:
         if not self.secreto:
@@ -214,6 +232,10 @@ class Almacen:
         return seguridad.mascara(eleven or ""), seguridad.mascara(openr or "")
 
     # --- Subidas -----------------------------------------------------------
+    #
+    # Los métodos que reciben solo ``subida_id`` son internos (cola de proceso, servicios de
+    # confianza). Las rutas de usuario usan los que exigen ``usuario_id``, que comprueban la
+    # propiedad en la propia consulta.
 
     def crear_subida(
         self, usuario_id: int, interview_id: str, persona: str, idioma: str, video: str
@@ -227,6 +249,8 @@ class Almacen:
                     (usuario_id, interview_id, persona, idioma, video, ahora, ahora),
                 )
         except sqlite3.IntegrityError as e:
+            if "FOREIGN KEY" in str(e).upper():
+                raise ValueError(f"No existe la cuenta {usuario_id}") from e
             raise ValueError(f"Ya existe una entrevista con el identificador {interview_id}") from e
         return self.subida(cur.lastrowid)
 
@@ -237,6 +261,26 @@ class Almacen:
                     f"SELECT {_COLUMNAS_SUBIDA} FROM subidas WHERE id = ?", (subida_id,)
                 ).fetchone()
             )
+
+    def subida_de(self, usuario_id: int, subida_id: int) -> Subida | None:
+        """La subida solo si es de ``usuario_id`` (None si no existe o es de otra cuenta)."""
+        with closing(self._conexion()) as con:
+            return _subida(
+                con.execute(
+                    f"SELECT {_COLUMNAS_SUBIDA} FROM subidas WHERE id = ? AND usuario_id = ?",
+                    (subida_id, usuario_id),
+                ).fetchone()
+            )
+
+    def propietarios(self) -> dict[str, int]:
+        """interview_id -> usuario_id de todas las subidas registradas."""
+        with closing(self._conexion()) as con:
+            return dict(con.execute("SELECT interview_id, usuario_id FROM subidas").fetchall())
+
+    def interview_ids_de(self, usuario_id: int) -> set[str]:
+        with closing(self._conexion()) as con:
+            return {i for (i,) in con.execute(
+                "SELECT interview_id FROM subidas WHERE usuario_id = ?", (usuario_id,))}
 
     def subidas_de(self, usuario_id: int) -> list[Subida]:
         with closing(self._conexion()) as con:
@@ -273,11 +317,26 @@ class Almacen:
                 "SELECT 1 FROM subidas WHERE lower(interview_id) = lower(?)", (interview_id,)
             ).fetchone() is not None
 
-    def borrar_subida(self, subida_id: int) -> None:
+    def borrar_subida(self, subida_id: int, usuario_id: int | None = None) -> Subida | None:
+        """Borra la subida y todas sus filas derivadas en una transacción.
+
+        Con ``usuario_id`` solo borra si la subida es de esa cuenta. Devuelve la subida borrada
+        (None si no existía o no era suya): repetirlo es inocuo. Los ficheros los quita
+        ``app.borrado``.
+        """
         with closing(self._conexion()) as con, con:
+            consulta = f"SELECT {_COLUMNAS_SUBIDA} FROM subidas WHERE id = ?"
+            parametros: tuple = (subida_id,)
+            if usuario_id is not None:
+                consulta += " AND usuario_id = ?"
+                parametros += (usuario_id,)
+            subida = _subida(con.execute(consulta, parametros).fetchone())
+            if subida is None:
+                return None
             for tabla in ("frases", "transcripciones", "capitulos", "historias", "vectores"):
-                con.execute(f"DELETE FROM {tabla} WHERE subida_id = ?", (subida_id,))
-            con.execute("DELETE FROM subidas WHERE id = ?", (subida_id,))
+                con.execute(f"DELETE FROM {tabla} WHERE subida_id = ?", (subida.id,))
+            con.execute("DELETE FROM subidas WHERE id = ?", (subida.id,))
+        return subida
 
     # --- Transcripción y capítulos (copia consultable de los JSON) ----------
 
@@ -356,8 +415,17 @@ class Almacen:
         with closing(self._conexion()) as con:
             return {i for (i,) in con.execute("SELECT id FROM vectores WHERE subida_id = ?", (subida_id,))}
 
-    def vectores(self) -> list[tuple[str, str, bytes]]:
-        """(id, tipo, vector) de todas las subidas, ordenados por subida e id."""
+    def vectores(self, usuario_id: int | None = None) -> list[tuple[str, str, bytes]]:
+        """(id, tipo, vector), ordenados por subida e id: los de una cuenta o, sin ella, todos."""
+        consulta = "SELECT v.id, v.tipo, v.vector FROM vectores v JOIN subidas s ON s.id = v.subida_id"
+        parametros: tuple = ()
+        if usuario_id is not None:
+            consulta += " WHERE s.usuario_id = ?"
+            parametros = (usuario_id,)
         with closing(self._conexion()) as con:
             return [(i, t, bytes(v)) for i, t, v in con.execute(
-                "SELECT id, tipo, vector FROM vectores ORDER BY subida_id, id").fetchall()]
+                consulta + " ORDER BY v.subida_id, v.id", parametros).fetchall()]
+
+    def usuarios_con_subidas(self) -> list[int]:
+        with closing(self._conexion()) as con:
+            return [u for (u,) in con.execute("SELECT DISTINCT usuario_id FROM subidas ORDER BY usuario_id")]

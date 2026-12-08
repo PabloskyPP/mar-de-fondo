@@ -92,14 +92,23 @@ def _escribir_atomico(destino: Path, escribir: Callable[[str], None]) -> None:
         temporal.unlink(missing_ok=True)
 
 
-def reconstruir_indice(ajustes: Ajustes, almacen: Almacen) -> None:
-    """Reescribe ``subidas_ruta/indice/`` con todos los vectores de la base de datos."""
+def carpeta_indice(ajustes: Ajustes, usuario_id: int) -> Path:
+    """Índice FAISS propio de una cuenta: ``subidas_ruta/indice/u<cuenta>/``."""
+    return ajustes.indice_subidas_ruta / f"u{int(usuario_id)}"
+
+
+def reconstruir_indice(ajustes: Ajustes, almacen: Almacen, usuario_id: int) -> None:
+    """Reescribe el índice de la cuenta con sus vectores (y solo los suyos) de la base de datos.
+
+    Cada cuenta tiene su índice y su mapa: una consulta de una cuenta nunca recorre vectores
+    de otra, y borrar o añadir una entrevista no altera las filas de las demás cuentas.
+    """
     import faiss
 
-    carpeta = ajustes.indice_subidas_ruta
+    carpeta = carpeta_indice(ajustes, usuario_id)
     with _cerrojo:
         carpeta.mkdir(parents=True, exist_ok=True)
-        filas = almacen.vectores()
+        filas = almacen.vectores(usuario_id)
         for tipo, nombre in (("tema", "temas"), ("historia", "historias")):
             propios = [(i, v) for i, t, v in filas if t == tipo]
             idx = faiss.IndexFlatIP(DIMENSION)

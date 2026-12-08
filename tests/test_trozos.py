@@ -52,10 +52,10 @@ def test_subir_en_orden_y_terminar(c, video_corto):
     token = _subir_todo(c, datos)
     r = c.post(f"/panel/subidas/{token}/terminar")
     assert r.status_code == 200, r.text
-    assert r.json()["interview_id"] == "Maria_Prueba"
+    assert r.json()["interview_id"] == "u1_Maria_Prueba"
     subidas = c.get("/panel/api/subidas").json()
     assert [s["estado"] for s in subidas] == ["subido"]
-    assert (_raiz(c) / "Maria_Prueba.mp4").read_bytes() == datos
+    assert (_raiz(c) / "u1_Maria_Prueba.mp4").read_bytes() == datos
     assert _carpetas(c) == []
 
 
@@ -75,7 +75,7 @@ def test_reenviar_trozo_da_el_mismo_fichero(c, video_corto):
             r = c.put(f"/panel/subidas/{token}/trozos/{n}", content=p)
             assert r.status_code == 200 and r.json()["recibidos"] == (n + 1) * TROZO
     assert c.post(f"/panel/subidas/{token}/terminar").status_code == 200
-    assert (_raiz(c) / "Ana.mp4").read_bytes() == datos
+    assert (_raiz(c) / "u1_Ana.mp4").read_bytes() == datos
 
 
 def test_trozo_con_hueco(c):
@@ -264,7 +264,7 @@ def test_tras_terminar_el_token_ya_no_toca_el_video(c, video_corto):
     assert c.put(f"/panel/subidas/{token}/trozos/0", content=b"x" * 10).status_code == 404
     with pytest.raises(KeyError):
         trozos.anadir_trozo(c.app.state.ajustes, token, 1, 0, b"x")
-    assert (_raiz(c) / "Maria_Prueba.mp4").read_bytes() == datos
+    assert (_raiz(c) / "u1_Maria_Prueba.mp4").read_bytes() == datos
     assert c.post(f"/panel/subidas/{token}/terminar").status_code == 404
     assert [p.name for p in _raiz(c).glob("*.parcial")] == []
 
