@@ -31,11 +31,12 @@ from .catalogo import Catalogo, Entrevista, cargar_catalogo
 from .config import RAIZ, Ajustes, obtener_ajustes
 from . import trozos
 from .migracion import migrar_subidas
+from . import proyectos
 from .panel import crear_router
 from .proceso.categorizar import segmentador_openrouter
 from .proceso.cola import Cola, Segmentador
 from .proceso.scribe import Transcriptor, transcribir_scribe
-from .subidas import Almacen
+from .subidas import Almacen, Proyecto
 from .reproduccion import Plan, construir_plan
 from .resultados import (
     Busqueda,
@@ -325,9 +326,9 @@ def crear_app(
         app.state.plan = construir_plan(busqueda.cortes)
         app.state.corpus = buscador.corpus if buscador is not None else Corpus.cargar(ajustes)
         app.state.buscador = buscador or Buscador(ajustes, app.state.corpus)
-        # Cada cuenta busca solo en sus subidas (y en la demo, que es de todos).
+        # Cada proyecto busca solo en sus entrevistas; la demo va aparte.
         if hasattr(app.state.buscador, "fijar_propios"):
-            app.state.buscador.fijar_propios(app.state.almacen.interview_ids_de)
+            app.state.buscador.fijar_propios(app.state.almacen.interview_ids_de_proyecto)
 
         if (ajustes.embeddings.strip().lower() != "local" and not ajustes.openrouter_clave.strip()
                 and buscador is None):
@@ -414,35 +415,61 @@ def crear_app(
             return None
         return uid
 
-    def catalogo_de(request: Request) -> Catalogo:
-        """El catálogo que puede ver quien hace la petición: la demo y sus propias subidas."""
+    def proyecto_actual(request: Request) -> Proyecto | None:
+        """Proyecto activo de la cuenta (validado contra la base); ``None`` = la demo."""
+        uid = usuario_id_de(request)
+        if uid is None or proyectos.ve_demo(request.session):
+            return None
+        return proyectos.proyecto_de_sesion(request.session, request.app.state.almacen, uid)
+
+    def proyecto_id_de(request: Request) -> int | None:
+        p = proyecto_actual(request)
+        return p.id if p else None
+
+    def catalogo_de(request: Request, pid: int | None = None) -> Catalogo:
+        """El catálogo del ámbito: el del proyecto activo o, sin proyecto, solo la demo."""
         s = request.app.state
-        return s.catalogo.vista(usuario_id_de(request), s.almacen.propietarios())
+        return s.catalogo.vista(None if pid is None else s.almacen.interview_ids_de_proyecto(pid))
 
     def estado(request: Request):
         s = request.app.state
-        return s.busqueda, catalogo_de(request), s.plan
+        pid = proyecto_id_de(request)
+        if pid is None:
+            return s.busqueda, catalogo_de(request), s.plan
+        # Un proyecto nunca muestra la búsqueda guardada de la demo.
+        vacia = Busqueda((), es_demo=False)
+        return vacia, catalogo_de(request, pid), construir_plan(())
 
     async def resolver_busqueda(request: Request, q: str, tipo: str, terminos: str):
-        """(búsqueda, plan, aviso): en directo si se puede; si no, la guardada y por qué."""
+        """(búsqueda, plan, aviso): en directo si se puede; si no, la guardada (solo en la
+        demo; en un proyecto, nada) y por qué."""
         s = request.app.state
+        pid = proyecto_id_de(request)
+        if pid is None:
+            reserva, plan_reserva = s.busqueda, s.plan
+        else:
+            reserva, plan_reserva = Busqueda((), es_demo=False, consulta=q), construir_plan(())
         if not q:
-            return s.busqueda, s.plan, None
+            return reserva, plan_reserva, None
         motivo = s.buscador.motivo_no_disponible()
         if motivo:
-            return s.busqueda, s.plan, f"El buscador en directo no está disponible: {motivo}."
+            return reserva, plan_reserva, f"El buscador en directo no está disponible: {motivo}."
         try:
             resultado = await run_in_threadpool(s.buscador.buscar, q, tipo, terminos_de(terminos),
-                                                usuario_id=usuario_id_de(request))
+                                                proyecto_id=pid)
         except ErrorBusqueda as exc:
-            return s.busqueda, s.plan, f"No se ha podido buscar: {exc}."
+            return reserva, plan_reserva, f"No se ha podido buscar: {exc}."
         except Exception:  # un fallo inesperado no debe tumbar la página
             log.exception("Error inesperado en la búsqueda en directo")
-            return s.busqueda, s.plan, "Se produjo un error inesperado al buscar."
+            return reserva, plan_reserva, "Se produjo un error inesperado al buscar."
         en_directo = busqueda_en_directo(resultado)
         return en_directo, construir_plan(en_directo.cortes), None
 
     def responder(request: Request, plantilla: str, contexto: dict[str, Any], status: int = 200):
+        uid = usuario_id_de(request)
+        if uid is not None and "proyectos" not in contexto:
+            contexto = {**contexto, "proyectos": request.app.state.almacen.proyectos_de(uid),
+                        "proyecto_actual": proyecto_actual(request)}
         return plantillas.TemplateResponse(request, plantilla, contexto, status_code=status)
 
     # ---- Vistas ---------------------------------------------------------
@@ -600,17 +627,18 @@ def crear_app(
         if tipo not in TIPOS:
             return JSONResponse({"detail": "tipo debe ser ambos, temas o historias."}, status_code=400)
         buscador = request.app.state.buscador
+        pid = proyecto_id_de(request)
         motivo = buscador.motivo_no_disponible()
         if motivo:
             return JSONResponse({"detail": f"El buscador en directo no está disponible: {motivo}."}, status_code=503)
         try:
             resultado = await run_in_threadpool(buscador.buscar, q, tipo, terminos_de(terminos),
-                                                usuario_id=usuario_id_de(request))
+                                                proyecto_id=pid)
         except ErrorBusqueda as exc:
             return JSONResponse({"detail": str(exc)}, status_code=422)
         busqueda = busqueda_en_directo(resultado)
         return {
-            "es_demo": False, "consulta": resultado["consulta"],
+            "es_demo": False, "proyecto_id": pid, "consulta": resultado["consulta"],
             "terminos_obligatorios": resultado["terminos_obligatorios"],
             "parametros": resultado["parametros"],
             "n_candidatos": {k: len(v) for k, v in resultado["candidatos"].items()},

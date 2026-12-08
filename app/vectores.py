@@ -92,23 +92,23 @@ def _escribir_atomico(destino: Path, escribir: Callable[[str], None]) -> None:
         temporal.unlink(missing_ok=True)
 
 
-def carpeta_indice(ajustes: Ajustes, usuario_id: int) -> Path:
-    """Índice FAISS propio de una cuenta: ``subidas_ruta/indice/u<cuenta>/``."""
-    return ajustes.indice_subidas_ruta / f"u{int(usuario_id)}"
+def carpeta_indice(ajustes: Ajustes, proyecto_id: int) -> Path:
+    """Índice FAISS propio de un proyecto: ``subidas_ruta/indice/p<proyecto>/``."""
+    return ajustes.indice_subidas_ruta / f"p{int(proyecto_id)}"
 
 
-def reconstruir_indice(ajustes: Ajustes, almacen: Almacen, usuario_id: int) -> None:
-    """Reescribe el índice de la cuenta con sus vectores (y solo los suyos) de la base de datos.
+def reconstruir_indice(ajustes: Ajustes, almacen: Almacen, proyecto_id: int) -> None:
+    """Reescribe el índice del proyecto con sus vectores (y solo los suyos) de la base de datos.
 
-    Cada cuenta tiene su índice y su mapa: una consulta de una cuenta nunca recorre vectores
-    de otra, y borrar o añadir una entrevista no altera las filas de las demás cuentas.
+    Cada proyecto tiene su índice y su mapa: una consulta en un proyecto nunca recorre vectores
+    de otro, y mover, copiar, borrar o añadir una entrevista solo cambia los proyectos implicados.
     """
     import faiss
 
-    carpeta = carpeta_indice(ajustes, usuario_id)
+    carpeta = carpeta_indice(ajustes, proyecto_id)
     with _cerrojo:
         carpeta.mkdir(parents=True, exist_ok=True)
-        filas = almacen.vectores(usuario_id)
+        filas = almacen.vectores(proyecto_id)
         for tipo, nombre in (("tema", "temas"), ("historia", "historias")):
             propios = [(i, v) for i, t, v in filas if t == tipo]
             idx = faiss.IndexFlatIP(DIMENSION)

@@ -233,7 +233,7 @@ def _subir(c, ruta, persona="María Prueba"):
 
 
 def _subida(c):
-    return next(s for s in c.app.state.almacen.subidas_de(1) if s.interview_id == "u1_Maria_Prueba")
+    return next(s for s in c.app.state.almacen.subidas_de(1) if s.interview_id == "p1_Maria_Prueba")
 
 
 @requiere_ffmpeg
@@ -249,20 +249,20 @@ def test_subida_llega_a_categorizado(tmp_path, video_corto):
         assert modelo.claves == ["sk-or-v1-abcdWXYZ"] and modelo.llamadas == 1
         # Lo que escribe en disco es lo mismo que guarda en la base de datos
         raiz0 = c.app.state.ajustes.subidas_ruta
-        en_disco = [t for t in json.loads((raiz0 / "temas.json").read_text()) if t["interview_id"] == "u1_Maria_Prueba"]
+        en_disco = [t for t in json.loads((raiz0 / "temas.json").read_text()) if t["interview_id"] == "p1_Maria_Prueba"]
         bd = c.app.state.almacen.capitulos(s.id)
         assert [(x["id"], x["titulo"], x["inicio"], x["fin"]) for x in bd] == \
             [(t["id"], t["title"], t["start"], t["end"]) for t in sorted(en_disco, key=lambda t: t["start"])]
         assert len(bd) == 9
-        r = c.get("/entrevista/u1_Maria_Prueba")
+        r = c.get("/entrevista/p1_Maria_Prueba")
         assert r.status_code == 200 and "A escola de palillo da Falaxe" in r.text
         raiz = c.app.state.ajustes.subidas_ruta
-        assert (raiz / "segmentacion" / "u1_Maria_Prueba.anotacion.json").exists()
-        assert len(json.loads((raiz / "segmentacion" / "u1_Maria_Prueba_frases.json").read_text())["sentences"]) == 80
-        prov = json.loads((raiz / "manifest_corpus.json").read_text())["input_provenance"]["u1_Maria_Prueba"]
+        assert (raiz / "segmentacion" / "p1_Maria_Prueba.anotacion.json").exists()
+        assert len(json.loads((raiz / "segmentacion" / "p1_Maria_Prueba_frases.json").read_text())["sentences"]) == 80
+        prov = json.loads((raiz / "manifest_corpus.json").read_text())["input_provenance"]["p1_Maria_Prueba"]
         assert prov["prompt_version"] == "segmentacion-api-v1-gl" and prov["processor_version"] == "panel-1.0"
         assert prov["model"] == "anthropic/claude-sonnet-5.5" and prov["language"] == "gl"
-        assert prov["audio_duration_secs"] == DURACION and prov["source_file"] == "u1_Maria_Prueba.json"
+        assert prov["audio_duration_secs"] == DURACION and prov["source_file"] == "p1_Maria_Prueba.json"
         # Volver a procesar no vuelve a llamar al modelo
         c.app.state.almacen.cambiar_estado(s.id, "transcrito")
         c.app.state.cola.procesar(_subida(c))
@@ -281,7 +281,7 @@ def test_anotacion_invalida_deja_error_y_no_escribe_capitulos(tmp_path, video_co
         assert modelo.llamadas == 2
         raiz = c.app.state.ajustes.subidas_ruta
         assert not (raiz / "temas.json").exists()
-        assert not (raiz / "segmentacion" / "u1_Maria_Prueba.anotacion.json").exists()
+        assert not (raiz / "segmentacion" / "p1_Maria_Prueba.anotacion.json").exists()
 
 
 @requiere_ffmpeg
@@ -300,7 +300,7 @@ def test_demo_falsa_no_llama_a_openrouter(tmp_path, video_corto, monkeypatch):
         _subir(c, video_corto)
         c.app.state.cola.procesar_pendientes()
         assert _subida(c).estado == "categorizado"
-        assert "A escola de palillo da Falaxe" in c.get("/entrevista/u1_Maria_Prueba").text
+        assert "A escola de palillo da Falaxe" in c.get("/entrevista/p1_Maria_Prueba").text
 
 
 @requiere_ffmpeg
@@ -347,7 +347,7 @@ def test_anotacion_a_medias_no_vale(tmp_path, video_corto):
         _subir(c, video_corto)
         carpeta = c.app.state.ajustes.subidas_ruta / "segmentacion"
         carpeta.mkdir(parents=True, exist_ok=True)
-        (carpeta / "u1_Maria_Prueba.anotacion.json").write_text("{", encoding="utf-8")
+        (carpeta / "p1_Maria_Prueba.anotacion.json").write_text("{", encoding="utf-8")
         c.app.state.cola.procesar_pendientes()
         assert _subida(c).estado == "categorizado" and modelo.llamadas == 1
 
@@ -356,7 +356,7 @@ def test_segmentador_devuelve_temas_e_historias_que_escribe(tmp_path):
     ajustes = Ajustes(_env_file=None, subidas_dir=tmp_path / "subidas", secreto="s", min_libre_bytes=0,
                       buscador="off", cola_automatica=False)
     from types import SimpleNamespace
-    subida = SimpleNamespace(interview_id="u1_Maria_Prueba", persona="María Prueba")
+    subida = SimpleNamespace(interview_id="p1_Maria_Prueba", persona="María Prueba")
     texto = json.dumps(ANOTACION)
     segmentar = segmentador_openrouter(ajustes, llamar_factory=lambda clave: lambda msgs: texto)
     temas, historias = segmentar(SCRIBE, subida, "k")

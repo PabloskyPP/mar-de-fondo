@@ -1,7 +1,8 @@
 """Aislamiento entre cuentas: tres cuentas en la misma instancia y la misma base de datos.
 
 Ninguna cuenta puede listar, ver, reproducir, buscar, reintentar ni borrar lo que subió otra;
-la demo es pública y la ven todos (también sin sesión).
+la demo es pública (la ve quien no tiene sesión o quien elige verla) y nunca se mezcla con
+los proyectos.
 """
 from __future__ import annotations
 
@@ -98,12 +99,13 @@ def _ids_encontrados(c: TestClient, q: str) -> set[str]:
 def test_mismo_nombre_en_dos_cuentas_no_choca(inst, video_corto):
     a = inst.subir("ana", video_corto, "Ana Pérez")
     b = inst.subir("bea", video_corto, "Ana Pérez")
-    assert a.interview_id == f"u{inst.ids['ana']}_Ana_Perez"
-    assert b.interview_id == f"u{inst.ids['bea']}_Ana_Perez"
+    assert a.proyecto_id != b.proyecto_id
+    assert a.interview_id == f"p{a.proyecto_id}_Ana_Perez"
+    assert b.interview_id == f"p{b.proyecto_id}_Ana_Perez"
     inst.procesar()
     assert inst.almacen.subida(a.id).estado == inst.almacen.subida(b.id).estado == "categorizado"
-    ids_a = {i for i, _, _ in inst.almacen.vectores(inst.ids["ana"])}
-    ids_b = {i for i, _, _ in inst.almacen.vectores(inst.ids["bea"])}
+    ids_a = {i for i, _, _ in inst.almacen.vectores(a.proyecto_id)}
+    ids_b = {i for i, _, _ in inst.almacen.vectores(b.proyecto_id)}
     assert ids_a and ids_b and not ids_a & ids_b
     videos = sorted(p.name for p in (inst.ajustes.subidas_ruta / "videos").iterdir())
     assert videos == [f"{a.interview_id}.mp4", f"{b.interview_id}.mp4"]
@@ -115,22 +117,30 @@ def test_listar_ver_y_reproducir_solo_lo_propio(inst, video_corto):
     inst.procesar()
     iid = a.interview_id
 
-    assert iid in _ids_catalogo(inst.cuentas["ana"]) and DEMO_ID in _ids_catalogo(inst.cuentas["ana"])
+    # En su proyecto, Ana ve lo suyo y no la demo (no se mezclan).
+    assert _ids_catalogo(inst.cuentas["ana"]) == {iid}
+    assert DEMO_ID in _ids_catalogo(inst.visitante)          # la demo es de todos
     for otro in (inst.cuentas["bea"], inst.cuentas["carla"], inst.visitante):
         assert iid not in _ids_catalogo(otro)
-        assert DEMO_ID in _ids_catalogo(otro)               # la demo es de todos
         assert "Ana Pérez" not in otro.get("/catalogo").text
         assert "Ana Pérez" not in otro.get("/").text
         assert otro.get(f"/entrevista/{iid}").status_code == 404
         assert otro.get(f"/videos/{iid}").status_code == 404
         assert otro.head(f"/videos/{iid}").status_code == 404
         assert iid not in {v["interview_id"] for v in otro.get("/api/videos").json()}
-        assert otro.get(f"/entrevista/{DEMO_ID}").status_code == 200
+    assert inst.visitante.get(f"/entrevista/{DEMO_ID}").status_code == 200
 
     ana = inst.cuentas["ana"]
     assert "Ana Pérez" in ana.get("/catalogo").text
     assert ana.get(f"/entrevista/{iid}").status_code == 200
     assert ana.get(f"/videos/{iid}").status_code == 200
+
+    # Si elige ver la demo, ve la demo y no lo suyo.
+    assert ana.post("/panel/proyecto", data={"proyecto": "demo", "volver": "/catalogo"},
+                    follow_redirects=False).status_code == 303
+    assert DEMO_ID in _ids_catalogo(ana) and iid not in _ids_catalogo(ana)
+    ana.post("/panel/proyecto", data={"proyecto": str(a.proyecto_id)})
+    assert _ids_catalogo(ana) == {iid}
 
     # Al salir, la cookie deja de valer: ya no se ve.
     ana.post("/panel/salir")
@@ -184,7 +194,7 @@ def test_borrar_quita_todo_es_repetible_y_no_toca_a_otros(inst, video_corto):
     assert ana.post(f"/panel/subidas/{a.id}/borrar", follow_redirects=False).status_code == 303
     assert ana.post(f"/panel/subidas/{a.id}/borrar", follow_redirects=False).status_code == 404
 
-    assert inst.almacen.subida(a.id) is None and inst.almacen.vectores(inst.ids["ana"]) == []
+    assert inst.almacen.subida(a.id) is None and inst.almacen.vectores(a.proyecto_id) == []
     assert inst.almacen.errores_integridad() == []
     assert not (raiz / "videos" / a.video).exists()
     assert not (raiz / "transcripciones" / f"{a.interview_id}.json").exists()
@@ -193,7 +203,7 @@ def test_borrar_quita_todo_es_repetible_y_no_toca_a_otros(inst, video_corto):
         assert not any(x["interview_id"] == a.interview_id for x in leer_json(raiz / nombre, []))
     assert a.interview_id not in leer_json(raiz / "video_mapping.json", {})["interviews"]
     assert a.interview_id not in leer_json(raiz / "manifest_corpus.json", {}).get("input_provenance", {})
-    carpeta = vz.carpeta_indice(inst.ajustes, inst.ids["ana"])
+    carpeta = vz.carpeta_indice(inst.ajustes, a.proyecto_id)
     assert faiss.read_index(str(carpeta / "temas.faiss")).ntotal == 0
     assert a.interview_id not in _ids_catalogo(ana)
     assert ana.get(f"/entrevista/{a.interview_id}").status_code == 404
@@ -283,6 +293,7 @@ def test_claves_ajenas_y_cuentas_inexistentes(tmp_path):
         # Una sesión de una cuenta que ya no existe no da acceso a nada.
         ana = inst.cuentas["ana"]
         with inst.almacen._conexion() as con:
+            con.execute("DELETE FROM proyectos WHERE usuario_id = ?", (inst.ids["ana"],))
             con.execute("DELETE FROM usuarios WHERE id = ?", (inst.ids["ana"],))
         assert ana.get("/panel", follow_redirects=False).status_code == 303
         assert DEMO_ID in _ids_catalogo(ana)
@@ -297,7 +308,9 @@ def _a_formato_antiguo(inst, subida, viejo):
     t = migracion._traductor(subida.interview_id, viejo)
     migracion._migrar_ficheros(inst.ajustes, subida.interview_id, viejo, t)
     migracion._migrar_bd(inst.almacen, subida.id, viejo, t)
-    shutil.rmtree(vz.carpeta_indice(inst.ajustes, subida.usuario_id), ignore_errors=True)
+    shutil.rmtree(vz.carpeta_indice(inst.ajustes, subida.proyecto_id), ignore_errors=True)
+    with inst.almacen._conexion() as con:   # sin proyecto, como antes de los proyectos
+        con.execute("UPDATE subidas SET proyecto_id = NULL WHERE id = ?", (subida.id,))
 
 
 @requiere_ffmpeg
@@ -307,7 +320,7 @@ def test_migracion_de_subidas_antiguas(tmp_path, video_corto):
     a = inst.subir("ana", video_corto, "Ana Pérez")
     b = inst.subir("bea", video_corto, "Bea Gil")
     inst.procesar()
-    vectores_a = sorted(v for _, _, v in inst.almacen.vectores(inst.ids["ana"]))
+    vectores_a = sorted(v for _, _, v in inst.almacen.vectores(a.proyecto_id))
     _a_formato_antiguo(inst, a, "Ana_Perez")
     _a_formato_antiguo(inst, b, "Bea_Gil")
     raiz = inst.ajustes.subidas_ruta
@@ -316,7 +329,8 @@ def test_migracion_de_subidas_antiguas(tmp_path, video_corto):
     assert (raiz / "transcripciones" / "Ana_Perez.json").exists()
     inst.cerrar()
 
-    # Al arrancar se migra: cada subida conserva su dueña y vuelve a verse, buscarse y reproducirse.
+    # Al arrancar se migra: cada subida conserva su dueña, entra en el proyecto inicial de su
+    # cuenta y vuelve a verse, buscarse y reproducirse. Los ids antiguos pasan a u<cuenta>_….
     ajustes = Ajustes(_env_file=None, subidas_dir=tmp_path / "subidas", secreto="s",
                       min_libre_bytes=0, cola_automatica=False)
     buscador = bq.Buscador(ajustes, bq.Corpus.cargar(ajustes), vector_de)
@@ -324,16 +338,19 @@ def test_migracion_de_subidas_antiguas(tmp_path, video_corto):
                     segmentador=_segmentador_falso(ajustes), enviar_vectores=Enviar())
     with TestClient(app):
         almacen = app.state.almacen
-        assert almacen.subida(a.id).interview_id == a.interview_id
-        assert almacen.subida(b.id).interview_id == b.interview_id
-        assert almacen.subida(a.id).usuario_id == a.usuario_id
-        assert sorted(v for _, _, v in almacen.vectores(a.usuario_id)) == vectores_a
-        assert all(i.startswith(f"{a.interview_id}_") for i, _, _ in almacen.vectores(a.usuario_id))
+        a = almacen.subida(a.id)
+        b = almacen.subida(b.id)
+        assert a.interview_id == f"u{a.usuario_id}_Ana_Perez" and b.interview_id == f"u{b.usuario_id}_Bea_Gil"
+        assert a.usuario_id == inst.ids["ana"]
+        assert a.proyecto_id == almacen.proyecto_inicial(a.usuario_id).id
+        assert b.proyecto_id == almacen.proyecto_inicial(b.usuario_id).id
+        assert sorted(v for _, _, v in almacen.vectores(a.proyecto_id)) == vectores_a
+        assert all(i.startswith(f"{a.interview_id}_") for i, _, _ in almacen.vectores(a.proyecto_id))
         assert almacen.errores_integridad() == []
         assert not (raiz / "transcripciones" / "Ana_Perez.json").exists()
         assert (raiz / "transcripciones" / f"{a.interview_id}.json").exists()
         assert not (ajustes.indice_subidas_ruta / "temas.faiss").exists()
-        assert faiss.read_index(str(vz.carpeta_indice(ajustes, a.usuario_id) / "temas.faiss")).ntotal > 0
+        assert faiss.read_index(str(vz.carpeta_indice(ajustes, a.proyecto_id) / "temas.faiss")).ntotal > 0
         temas = leer_json(raiz / "temas.json", [])
         assert {t["interview_id"] for t in temas} == {a.interview_id, b.interview_id}
         assert all(t["id"].startswith(t["interview_id"] + "_seg") for t in temas)

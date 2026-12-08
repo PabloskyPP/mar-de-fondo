@@ -54,7 +54,7 @@ def _subir(c, ruta, persona="María Prueba"):
     assert r.status_code == 303, r.text
 
 
-def _subida(c, interview_id="u1_Maria_Prueba"):
+def _subida(c, interview_id="p1_Maria_Prueba"):
     a = c.app.state.almacen
     return next(s for s in a.subidas_de(1) if s.interview_id == interview_id)
 
@@ -68,7 +68,7 @@ def test_subida_se_transcribe_y_se_ve(tmp_path, video_corto):
         s = _subida(c)
         assert s.estado == "transcrito" and s.error is None
         assert falso.llamadas == 1
-        r = c.get("/entrevista/u1_Maria_Prueba")
+        r = c.get("/entrevista/p1_Maria_Prueba")
         assert r.status_code == 200 and "escuela de palillo" in r.text
         assert "María Prueba" in c.get("/catalogo").text
 
@@ -127,12 +127,12 @@ def test_transcripcion_en_disco_sin_registro_se_registra(tmp_path, video_corto):
     falso = Falso()
     with _cliente(tmp_path, falso) as c:
         _subir(c, video_corto)
-        escribir_json(salida.ruta_transcripcion(c.app.state.ajustes, "u1_Maria_Prueba"), SCRIBE)
+        escribir_json(salida.ruta_transcripcion(c.app.state.ajustes, "p1_Maria_Prueba"), SCRIBE)
         c.app.state.cola.procesar_pendientes()
         assert falso.llamadas == 0
         assert _subida(c).estado == "transcrito"
         assert "María Prueba" in c.get("/catalogo").text
-        assert not (c.app.state.ajustes.subidas_ruta / "audio" / "u1_Maria_Prueba.wav").exists()
+        assert not (c.app.state.ajustes.subidas_ruta / "audio" / "p1_Maria_Prueba.wav").exists()
 
 
 @requiere_ffmpeg
@@ -245,7 +245,7 @@ def test_estado_intermedio_se_retoma_al_arrancar(tmp_path, video_corto):
         (raiz / "audio").mkdir(parents=True, exist_ok=True)
         import subprocess
         subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(raiz / "videos" / s.video),
-                        str(raiz / "audio" / "u1_Maria_Prueba.wav")], check=True)
+                        str(raiz / "audio" / "p1_Maria_Prueba.wav")], check=True)
         c.app.state.almacen.cambiar_estado(s.id, "audio")
     with _cliente(tmp_path, falso) as c2:
         c2.app.state.cola.procesar_pendientes()
@@ -302,7 +302,7 @@ def test_transcripcion_a_medias_no_vale(tmp_path, video_corto):
     falso = Falso()
     with _cliente(tmp_path, falso) as c:
         _subir(c, video_corto)
-        ruta = salida.ruta_transcripcion(c.app.state.ajustes, "u1_Maria_Prueba")
+        ruta = salida.ruta_transcripcion(c.app.state.ajustes, "p1_Maria_Prueba")
         ruta.parent.mkdir(parents=True, exist_ok=True)
         ruta.write_text("{", encoding="utf-8")
         c.app.state.cola.procesar_pendientes()
@@ -349,7 +349,7 @@ def test_respuesta_de_scribe_sin_palabras_da_error_y_no_se_guarda(tmp_path, vide
             s = _subida(c)
             assert s.estado == "error"
             assert s.error == "ElevenLabs devolvió una respuesta sin palabras"
-            assert not list((c.app.state.ajustes.subidas_ruta).rglob("u1_Maria_Prueba*.json"))
+            assert not list((c.app.state.ajustes.subidas_ruta).rglob("p1_Maria_Prueba*.json"))
 
 
 # --- Transcripción y capítulos en la base de datos -----------------------------
@@ -415,8 +415,8 @@ def test_categorizada_tiene_vectores_e_indice(tmp_path, video_corto):
         assert s.estado == "categorizado" and s.error is None
         vectores = c.app.state.almacen.vectores()
         assert sorted((i, t) for i, t, _ in vectores) == [
-            ("u1_Maria_Prueba_hist01", "historia"), ("u1_Maria_Prueba_seg01", "tema")]
-        carpeta = c.app.state.ajustes.subidas_ruta / "indice" / "u1"
+            ("p1_Maria_Prueba_hist01", "historia"), ("p1_Maria_Prueba_seg01", "tema")]
+        carpeta = c.app.state.ajustes.subidas_ruta / "indice" / "p1"
         assert faiss.read_index(str(carpeta / "temas.faiss")).ntotal == 1
         assert faiss.read_index(str(carpeta / "historias.faiss")).ntotal == 1
         assert avisos == [1]
@@ -432,7 +432,7 @@ def test_reanudar_con_vectores_no_vuelve_a_pagar_pero_reconstruye(tmp_path, vide
         _subir(c, video_corto)
         c.app.state.cola.procesar_pendientes()
         s = _subida(c)
-        ruta = c.app.state.ajustes.subidas_ruta / "indice" / "u1" / "temas.faiss"
+        ruta = c.app.state.ajustes.subidas_ruta / "indice" / "p1" / "temas.faiss"
         ruta.unlink()
         c.app.state.almacen.cambiar_estado(s.id, "subido")
     with _cliente(tmp_path, Falso(), _SegmentadorConTema(), _Prohibido()) as c2:
@@ -467,4 +467,4 @@ def test_vectores_de_otros_ids_se_piden_de_nuevo(tmp_path, video_corto):
         a.guardar_vectores(s.id, [("Viejo_seg01", "tema", b"\0" * 4096)], "m")   # de capítulos anteriores
         c.app.state.cola.procesar_pendientes()
         assert _subida(c).estado == "categorizado"
-        assert a.ids_vectores(s.id) == {"u1_Maria_Prueba_seg01", "u1_Maria_Prueba_hist01"}
+        assert a.ids_vectores(s.id) == {"p1_Maria_Prueba_seg01", "p1_Maria_Prueba_hist01"}

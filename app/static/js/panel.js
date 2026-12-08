@@ -37,6 +37,8 @@ if (typeof module !== "undefined") module.exports = { planTrozos: planTrozos, cl
   var cuerpo = document.getElementById("tabla-subidas");
   var vacio = document.getElementById("sin-subidas");
   if (!cuerpo) return;
+  // Proyecto de esta página: una respuesta de otro proyecto (tras cambiar) no se pinta.
+  var proyecto = cuerpo.getAttribute("data-proyecto") || "";
 
   function celda(texto) {
     var td = document.createElement("td");
@@ -45,9 +47,23 @@ if (typeof module !== "undefined") module.exports = { planTrozos: planTrozos, cl
   }
 
   function pintar(subidas) {
+    var marcadas = Array.prototype.map.call(
+      cuerpo.querySelectorAll("input[name=subida]:checked"), function (m) { return m.value; });
     cuerpo.textContent = "";
     subidas.forEach(function (s) {
       var tr = document.createElement("tr");
+      var tdMarca = document.createElement("td");
+      if (s.estado === "categorizado" || s.estado === "error") {
+        var marca = document.createElement("input");
+        marca.type = "checkbox";
+        marca.name = "subida";
+        marca.value = String(s.id);
+        marca.setAttribute("form", "form-mover");
+        marca.setAttribute("aria-label", "Elegir " + s.persona);
+        marca.checked = marcadas.indexOf(String(s.id)) !== -1;
+        tdMarca.appendChild(marca);
+      }
+      tr.appendChild(tdMarca);
       var tdPersona = document.createElement("td");
       if (s.estado === "categorizado") {
         var a = document.createElement("a");
@@ -94,12 +110,17 @@ if (typeof module !== "undefined") module.exports = { planTrozos: planTrozos, cl
   }
 
   function actualizar() {
-    fetch("/panel/api/subidas", { headers: { Accept: "application/json" }, credentials: "same-origin" })
+    var pedido = proyecto;
+    fetch("/panel/api/subidas?proyecto=" + encodeURIComponent(proyecto), { headers: { Accept: "application/json" }, credentials: "same-origin" })
       .then(function (r) {
         if (!r.ok || !(r.headers.get("content-type") || "").includes("json")) throw new Error("sin sesión");
         return r.json();
       })
-      .then(pintar)
+      .then(function (subidas) {
+        if (pedido !== (cuerpo.getAttribute("data-proyecto") || "")) return;
+        if (subidas.some(function (s) { return String(s.proyecto_id) !== pedido; })) return;
+        pintar(subidas);
+      })
       .catch(function () { /* se reintenta en el siguiente ciclo */ });
   }
 
@@ -211,6 +232,7 @@ if (typeof module !== "undefined") module.exports = { planTrozos: planTrozos, cl
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         persona: form.elements.persona.value, idioma: form.elements.idioma.value,
+        proyecto_id: Number(form.elements.proyecto_id.value),
         nombre: archivo.name, tamano: archivo.size,
       }),
     }); }).then(function (d) {

@@ -1,10 +1,14 @@
-"""Migra las subidas anteriores al aislamiento por cuenta a los identificadores ``u<cuenta>_<nombre>``.
+"""Migra las subidas antiguas: identificadores por cuenta y, después, proyectos.
 
 Antes, una subida «Maria_Prueba» guardaba ese identificador tal cual en la base de datos, en los
 JSON de ``subidas_ruta`` y en los nombres de sus ficheros, y todas compartían un índice FAISS en
 ``indice/``. Esto renombra cada una a ``u<cuenta>_Maria_Prueba`` conservando su propietario
 (``subidas.usuario_id``), reescribe sus capítulos, historias, vectores, JSON y ficheros derivados,
 y reconstruye el índice de cada cuenta afectada en ``indice/u<cuenta>/``.
+
+Después, cada subida sin proyecto pasa al «Proyecto inicial» de su cuenta, se quitan los índices
+por cuenta (``indice/u<cuenta>/``) y se reconstruye el de cada proyecto en ``indice/p<proyecto>/``.
+Lo que está en los JSON sin fila en la base de datos no se asigna a nadie (solo se avisa).
 
 Es idempotente: las subidas que ya llevan el prefijo de su cuenta no se tocan, y repetirla no hace
 nada. Se ejecuta al arrancar el portal y también a mano con ``scripts/migrar_subidas.py``.
@@ -46,9 +50,12 @@ def _reescribir(valor: Any, traducir: Callable[[str], str]) -> Any:
     return valor
 
 
+_ID_DE_PROYECTO = re.compile(r"p\d+_.+")
+
+
 def nuevo_id(usuario_id: int, viejo: str) -> str | None:
-    """Identificador migrado, o None si ya lo está."""
-    if viejo.startswith(f"u{int(usuario_id)}_"):
+    """Identificador migrado, o None si ya lo está (``u<cuenta>_…`` o ``p<proyecto>_…``)."""
+    if viejo.startswith(f"u{int(usuario_id)}_") or _ID_DE_PROYECTO.fullmatch(viejo):
         return None
     return f"u{int(usuario_id)}_{interview_id_de(viejo) or viejo}"
 
@@ -90,19 +97,61 @@ def _migrar_ficheros(ajustes: Ajustes, viejo: str, nuevo: str, traducir: Callabl
             origen.replace(destino)
 
 
-def _borrar_indice_global(ajustes: Ajustes) -> None:
-    """El índice compartido de antes mezcla cuentas: se quita (los de cada cuenta están en u<id>/)."""
+def _borrar_indices_viejos(ajustes: Ajustes) -> bool:
+    """Quita el índice compartido de antes y los de cada cuenta (``u<id>/``): mezclan proyectos.
+
+    Los de cada proyecto (``p<id>/``) se reconstruyen desde la base de datos. -> si quitó algo.
+    """
+    import shutil
+
     carpeta = ajustes.indice_subidas_ruta
+    quitado = False
     if carpeta.is_dir():
         for ruta in carpeta.iterdir():
             if ruta.is_file():
                 ruta.unlink(missing_ok=True)
+                quitado = True
+            elif ruta.is_dir() and re.fullmatch(r"u\d+", ruta.name):
+                shutil.rmtree(ruta, ignore_errors=True)
+                quitado = True
+    return quitado
+
+
+def _sin_registrar(ajustes: Ajustes, almacen: Almacen) -> set[str]:
+    """Entrevistas de los JSON de ``subidas_ruta`` sin fila en la base de datos.
+
+    No se asignan a ningún proyecto (no se sabe de quién son): solo se avisa. Nunca aparecen
+    en un proyecto, porque el catálogo y el buscador parten de las filas de la base de datos.
+    """
+    conocidos = set(almacen.propietarios())
+    vistos: set[str] = set()
+    raiz = ajustes.subidas_ruta
+    for nombre in ("temas.json", "historias.json"):
+        datos = leer_json(raiz / nombre, [])
+        if isinstance(datos, list):
+            vistos |= {d["interview_id"] for d in datos if isinstance(d, dict) and isinstance(d.get("interview_id"), str)}
+    mapa = leer_json(raiz / "video_mapping.json", {})
+    if isinstance(mapa, dict) and isinstance(mapa.get("interviews"), dict):
+        vistos |= set(mapa["interviews"])
+    return vistos - conocidos
+
+
+def asignar_proyectos(ajustes: Ajustes, almacen: Almacen) -> list[int]:
+    """Pone cada subida sin proyecto en el proyecto inicial de su cuenta. -> proyectos tocados."""
+    tocados: set[int] = set()
+    for subida in almacen.sin_proyecto():
+        proyecto = almacen.asignar_proyecto_inicial(subida.id)
+        if proyecto is None:
+            log.error("La subida %d no tiene cuenta válida: no se asigna a ningún proyecto.", subida.id)
+            continue
+        tocados.add(proyecto)
+        log.info("Subida %d (%s) asignada al proyecto %d.", subida.id, subida.interview_id, proyecto)
+    return sorted(tocados)
 
 
 def migrar_subidas(ajustes: Ajustes, almacen: Almacen) -> list[tuple[str, str]]:
     """Migra las subidas con identificador antiguo. Devuelve [(viejo, nuevo)]."""
     cambios: list[tuple[str, str]] = []
-    cuentas: set[int] = set()
     for usuario_id in almacen.usuarios_con_subidas():
         for subida in almacen.subidas_de(usuario_id):
             nuevo = nuevo_id(usuario_id, subida.interview_id)
@@ -116,14 +165,18 @@ def migrar_subidas(ajustes: Ajustes, almacen: Almacen) -> list[tuple[str, str]]:
             _migrar_ficheros(ajustes, subida.interview_id, nuevo, traducir)
             _migrar_bd(almacen, subida.id, nuevo, traducir)
             cambios.append((subida.interview_id, nuevo))
-            cuentas.add(usuario_id)
             log.info("Subida %d migrada: %s -> %s (cuenta %d).", subida.id, subida.interview_id, nuevo, usuario_id)
-    if cambios:
-        _borrar_indice_global(ajustes)
-    for usuario_id in sorted(cuentas):
+    proyectos = set(asignar_proyectos(ajustes, almacen))
+    quitados = _borrar_indices_viejos(ajustes)
+    if cambios or quitados:
+        proyectos |= set(almacen.proyectos_con_subidas())
+    for proyecto_id in sorted(proyectos):
         try:
             from .vectores import reconstruir_indice
-            reconstruir_indice(ajustes, almacen, usuario_id)
+            reconstruir_indice(ajustes, almacen, proyecto_id)
         except ImportError:
-            log.warning("Sin faiss: el índice de la cuenta %d se reconstruirá al procesar.", usuario_id)
+            log.warning("Sin faiss: el índice del proyecto %d se reconstruirá al procesar.", proyecto_id)
+    for interview_id in sorted(_sin_registrar(ajustes, almacen)):
+        log.warning("%s está en los JSON de las subidas pero no en la base de datos: no se asigna "
+                    "a ningún proyecto ni se muestra.", interview_id)
     return cambios

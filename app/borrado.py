@@ -16,9 +16,11 @@ from .subidas import Almacen, Subida
 _cerrojo = threading.Lock()
 
 
-def _reindexar(ajustes: Ajustes, almacen: Almacen, usuario_id: int) -> None:
+def _reindexar(ajustes: Ajustes, almacen: Almacen, proyecto_id: int | None) -> None:
+    if proyecto_id is None:
+        return
     try:
-        vectores.reconstruir_indice(ajustes, almacen, usuario_id)
+        vectores.reconstruir_indice(ajustes, almacen, proyecto_id)
     except ImportError:  # sin FAISS no hay índice que limpiar
         pass
 
@@ -42,7 +44,7 @@ def borrar_entrevista(ajustes: Ajustes, almacen: Almacen, subida_id: int,
         if subida is None:
             return None
         limpiar_ficheros(ajustes, subida)
-        _reindexar(ajustes, almacen, subida.usuario_id)
+        _reindexar(ajustes, almacen, subida.proyecto_id)
     return subida
 
 
@@ -52,4 +54,4 @@ def limpiar_borrada(ajustes: Ajustes, almacen: Almacen, subida: Subida) -> None:
         if almacen.subida(subida.id) is not None:
             return
         limpiar_ficheros(ajustes, subida)
-        _reindexar(ajustes, almacen, subida.usuario_id)
+        _reindexar(ajustes, almacen, subida.proyecto_id)

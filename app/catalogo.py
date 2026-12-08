@@ -441,14 +441,17 @@ class Catalogo:
     def es_publica(self, interview_id: str) -> bool:
         return interview_id in self._publicas
 
-    def vista(self, usuario_id: int | None, propietarios: dict[str, int]) -> "Catalogo":
-        """Lo que puede ver una cuenta (o un visitante, con ``None``): la demo y sus subidas.
+    def vista(self, interview_ids: set[str] | None) -> "Catalogo":
+        """Lo que se ve en un ámbito: con ``None``, solo la demo; con un conjunto (las
+        entrevistas de un proyecto), solo esas y nunca la demo.
 
         Una entrevista subida sin fila en la base (borrada o huérfana) no la ve nadie.
         """
-        visibles = [e for e in self._entrevistas.values()
-                    if e.interview_id in self._publicas
-                    or (usuario_id is not None and propietarios.get(e.interview_id) == usuario_id)]
+        if interview_ids is None:
+            visibles = [e for e in self._entrevistas.values() if e.interview_id in self._publicas]
+        else:
+            visibles = [e for e in self._entrevistas.values()
+                        if e.interview_id in interview_ids and e.interview_id not in self._publicas]
         return Catalogo(self._ajustes, visibles, self._publicas)
 
     def __len__(self) -> int:
