@@ -7,13 +7,15 @@ Arranque local::
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import math
 import mimetypes
 import re
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from fastapi import FastAPI, Request
@@ -22,10 +24,17 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.concurrency import run_in_threadpool
 from fastapi.templating import Jinja2Templates
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.middleware.sessions import SessionMiddleware
 
-from .busqueda import TIPOS, Buscador, Corpus, ErrorBusqueda
+from .busqueda import DIMENSION, TIPOS, Buscador, Corpus, ErrorBusqueda
 from .catalogo import Catalogo, Entrevista, cargar_catalogo
-from .config import Ajustes, obtener_ajustes
+from .config import RAIZ, Ajustes, obtener_ajustes
+from . import trozos
+from .panel import crear_router
+from .proceso.categorizar import segmentador_openrouter
+from .proceso.cola import Cola, Segmentador
+from .proceso.scribe import Transcriptor, transcribir_scribe
+from .subidas import Almacen
 from .reproduccion import Plan, construir_plan
 from .resultados import (
     Busqueda,
@@ -241,8 +250,67 @@ def _cortes_json(busqueda: Busqueda) -> list[dict[str, Any]]:
 # Aplicación
 # ---------------------------------------------------------------------------
 
-def crear_app(ajustes: Ajustes | None = None, buscador: Buscador | None = None) -> FastAPI:
+def _transcriptor_falso() -> Transcriptor:
+    """Demo local (MDF_TRANSCRIPTOR=falso): devuelve siempre una transcripción de ejemplo."""
+    ruta = RAIZ / "tests" / "datos" / "segmentacion" / "scribe_pilar.json"
+
+    def transcribir(wav: Path, idioma: str, clave: str) -> dict:
+        return json.loads(ruta.read_text(encoding="utf-8"))
+
+    return transcribir
+
+
+def _segmentador_falso(ajustes: Ajustes) -> Segmentador:
+    """Demo local (MDF_TRANSCRIPTOR=falso): devuelve siempre la anotación de ejemplo, sin llamar a OpenRouter."""
+    ruta = RAIZ / "tests" / "datos" / "segmentacion" / "Pilar_Barrientos_Conde_02_2.json"
+    texto = ruta.read_text(encoding="utf-8")
+    return segmentador_openrouter(ajustes, llamar_factory=lambda clave: lambda mensajes: texto)
+
+
+def _enviar_vectores_falso() -> Callable[..., Any]:
+    """Demo local (MDF_TRANSCRIPTOR=falso): vectores deterministas derivados del hash del texto."""
+    import numpy as np
+
+    class _Respuesta:
+        status_code, text = 200, ""
+
+        def __init__(self, datos: dict):
+            self._datos = datos
+
+        def json(self) -> dict:
+            return self._datos
+
+    def enviar(url: str, **kw: Any) -> _Respuesta:
+        datos = []
+        for i, texto in enumerate(kw["json"]["input"]):
+            semilla = int(hashlib.sha256(texto.encode("utf-8")).hexdigest()[:16], 16)
+            v = np.random.default_rng(semilla).standard_normal(DIMENSION)
+            datos.append({"index": i, "embedding": (v / np.linalg.norm(v)).tolist()})
+        return _Respuesta({"data": datos})
+
+    return enviar
+
+
+_POR_DEFECTO: Any = object()  # distingue «no dado» de «None» (= no categorizar)
+
+
+def crear_app(
+    ajustes: Ajustes | None = None,
+    buscador: Buscador | None = None,
+    transcriptor: Transcriptor | None = None,
+    segmentador: Segmentador | None = _POR_DEFECTO,
+    enviar_vectores: Callable[..., Any] | None = None,
+) -> FastAPI:
     ajustes = ajustes or obtener_ajustes()
+    if enviar_vectores is None and ajustes.transcriptor == "falso":
+        enviar_vectores = _enviar_vectores_falso()
+    if transcriptor is None:
+        transcriptor = (_transcriptor_falso() if ajustes.transcriptor == "falso"
+                        else transcribir_scribe(ajustes.elevenlabs_url))
+
+    if segmentador is _POR_DEFECTO:
+        segmentador = (_segmentador_falso(ajustes) if ajustes.transcriptor == "falso"
+                       else segmentador_openrouter(ajustes))
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -255,6 +323,11 @@ def crear_app(ajustes: Ajustes | None = None, buscador: Buscador | None = None) 
         app.state.corpus = buscador.corpus if buscador is not None else Corpus.cargar(ajustes)
         app.state.buscador = buscador or Buscador(ajustes, app.state.corpus)
 
+        if (ajustes.embeddings.strip().lower() != "local" and not ajustes.openrouter_clave.strip()
+                and buscador is None):
+            log.warning("MDF_EMBEDDINGS=openrouter pero falta MDF_OPENROUTER_CLAVE: el buscador en "
+                        "directo queda desactivado y /resultados usa solo la búsqueda guardada. "
+                        "Pon la clave del servidor o MDF_EMBEDDINGS=local.")
         motivo = app.state.buscador.motivo_no_disponible()
         if motivo:
             log.warning("Buscador en directo NO disponible: %s. Se usa la búsqueda guardada.", motivo)
@@ -267,6 +340,8 @@ def crear_app(ajustes: Ajustes | None = None, buscador: Buscador | None = None) 
                 except ErrorBusqueda as exc:
                     log.warning("No se pudo precargar el buscador: %s", exc)
 
+        await run_in_threadpool(trozos.barrer_huerfanos, ajustes, app.state.almacen)
+
         carpeta = ajustes.videos_ruta
         log.info("Búsqueda guardada: %d cortes, %d entrevistas.",
                  len(busqueda.cortes), busqueda.n_entrevistas)
@@ -278,13 +353,34 @@ def crear_app(ajustes: Ajustes | None = None, buscador: Buscador | None = None) 
             else:
                 log.warning("  vídeo FALTA   %-30s espera «%s» (%s)",
                             e.interview_id, estado.esperado, estado.motivo)
-        yield
+
+        def al_terminar() -> None:
+            app.state.catalogo = cargar_catalogo(ajustes, app.state.busqueda.cortes)
+
+        def al_indexar() -> None:
+            app.state.buscador.recargar_subidas()
+
+        app.state.cola = Cola(ajustes, app.state.almacen, transcriptor, segmentador, al_terminar,
+                              al_indexar, enviar_vectores)
+        if ajustes.cola_automatica:
+            app.state.cola.iniciar()
+        try:
+            yield
+        finally:
+            app.state.cola.parar()
 
     app = FastAPI(title="Mar de Fondo", docs_url="/api/docs", redoc_url=None,
                   openapi_url="/api/openapi.json", lifespan=lifespan)
     app.mount("/static", StaticFiles(directory=DIRECTORIO_APP / "static"), name="static")
 
+    if ajustes.secreto:
+        app.add_middleware(SessionMiddleware, secret_key=ajustes.secreto, session_cookie="mdf_sesion",
+                           https_only=ajustes.cookie_segura, same_site="lax")
+    app.state.almacen = Almacen(ajustes.subidas_ruta / "subidas.db", ajustes.secreto)
+    app.state.cola = None  # la crea el lifespan
+
     plantillas = Jinja2Templates(directory=str(DIRECTORIO_APP / "templates"))
+    app.state.plantillas = plantillas
     env = plantillas.env
     env.filters["tiempo"] = formatear_tiempo
     env.filters["duracion"] = formatear_duracion
@@ -560,6 +656,8 @@ def crear_app(ajustes: Ajustes | None = None, buscador: Buscador | None = None) 
             "seccion": "", "codigo": exc.status_code, "mensaje": mensaje,
             "mensaje_clave": clave, "mensaje_args": args,
         }, status=exc.status_code)
+
+    app.include_router(crear_router(ajustes))
 
     return app
 

@@ -319,3 +319,16 @@ html.accesible .recopilacion .mensaje-player { color: #ffe08a; }
 html.accesible .btn-accesibilidad, html.accesible .selector-idioma select { border-color: #000; }
 html.accesible .selector-idioma { color: #000; }
 html.accesible code { background: #e6e6e6; }
+
+/* ---------- Panel de subidas ---------- */
+input[type="text"], input[type="email"], input[type="password"], input[type="file"] {
+  font: inherit; color: var(--tinta); background: var(--superficie);
+  border: 1.5px solid #b9b29e; border-radius: var(--radio); padding: 0.65rem 0.8rem; min-width: 0;
+}
+input[type="text"]:focus, input[type="email"]:focus, input[type="password"]:focus { border-color: var(--mar); }
+.panel-caja { max-width: 28rem; }
+.panel-formulario { display: grid; gap: 0.9rem; max-width: 28rem; margin-top: 1rem; }
+.panel-formulario input { width: 100%; }
+.panel-acciones { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.panel-en-linea { display: inline; margin: 0; }
+.panel-error { border-color: var(--ladrillo); border-left-width: 6px; }

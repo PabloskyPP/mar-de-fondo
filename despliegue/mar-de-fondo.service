@@ -1,0 +1,23 @@
+# Plantilla de systemd para el portal de Mar de Fondo.
+# Copia a /etc/systemd/system/mar-de-fondo.service, cambia las rutas <...> y:
+#   sudo systemctl daemon-reload && sudo systemctl enable --now mar-de-fondo
+[Unit]
+Description=Mar de Fondo (portal)
+After=network.target
+
+[Service]
+User=<usuario>
+WorkingDirectory=<ruta del repositorio>
+# El .env (MDF_SECRETO, MDF_SUBIDAS_DIR, MDF_COOKIE_SEGURA=true, ...) vive fuera del repo.
+EnvironmentFile=<ruta>/mar-de-fondo.env
+# Starlette guarda las subidas (hasta 2 GB) en el directorio temporal del sistema:
+# apúntalo a un disco con espacio, dentro de la carpeta de subidas (debe existir).
+Environment=TMPDIR=<MDF_SUBIDAS_DIR>/tmp
+ExecStartPre=/bin/mkdir -p <MDF_SUBIDAS_DIR>/tmp
+# Un solo worker: la cola de proceso vive dentro del proceso.
+ExecStart=<ruta del venv>/bin/uvicorn app.main:app --host 127.0.0.1 --port 8090 --workers 1
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

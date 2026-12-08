@@ -16,7 +16,7 @@ import pytest
 
 from app.busqueda import Buscador, Corpus
 from app.config import Ajustes
-from tests.conftest import DEMO
+from tests.conftest import DEMO, SUBIDAS_AUSENTES
 
 pytestmark = pytest.mark.skipif(os.environ.get("MDF_PRUEBA_MODELO") != "1",
                                 reason="Define MDF_PRUEBA_MODELO=1 para probar con el modelo real.")
@@ -27,7 +27,7 @@ TOLERANCIA = 5e-4   # CPU frente a la GPU del cuaderno: diferencias de coma flot
 
 @pytest.fixture(scope="module")
 def resultado():
-    aj = Ajustes(_env_file=None)
+    aj = Ajustes(_env_file=None, embeddings="local", subidas_dir=SUBIDAS_AUSENTES)
     b = Buscador(aj, Corpus.cargar(aj))
     assert b.motivo_no_disponible() is None, b.motivo_no_disponible()
     p = REF["parametros"]

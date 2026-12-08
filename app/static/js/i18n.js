@@ -31,6 +31,7 @@
       "nav.explorar": "Explorar",
       "nav.entrevistas": "Entrevistas",
       "nav.demo": "Búsqueda de demostración",
+      "nav.panel": "Panel",
       "pie": "Prototipo de desarrollo. Los resultados son fragmentos próximos en significado a la consulta, no una respuesta verificada ni una garantía de pertinencia.",
 
       "tit.inicio": "Inicio",
@@ -248,6 +249,7 @@
       "nav.explorar": "Explorar",
       "nav.entrevistas": "Entrevistas",
       "nav.demo": "Busca de demostración",
+      "nav.panel": "Panel",
       "pie": "Prototipo de desenvolvemento. Os resultados son fragmentos próximos en significado á consulta, non unha resposta verificada nin unha garantía de pertinencia.",
 
       "tit.inicio": "Inicio",
@@ -465,6 +467,7 @@
       "nav.explorar": "Explore",
       "nav.entrevistas": "Interviews",
       "nav.demo": "Demo search",
+      "nav.panel": "Panel",
       "pie": "Development prototype. Results are fragments close in meaning to the query, not a verified answer or a guarantee of relevance.",
 
       "tit.inicio": "Home",

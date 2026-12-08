@@ -61,6 +61,16 @@ class Ajustes(BaseSettings):
     # construyó el índice. Puede ser una ruta local con una copia del modelo.
     modelo_consultas: str = "BAAI/bge-m3"
     modelo_dispositivo: str = ""  # "" = automático (cuda si hay, si no cpu)
+    # Cómo se codifican las consultas (y los capítulos subidos): "openrouter" (BGE-M3 por la
+    # API de OpenRouter, sin cargar el modelo) o "local" (SentenceTransformer, necesita el extra
+    # «busqueda»). OpenRouter no sirve este modelo por su ruta UE: los textos salen de la UE
+    # (decisión de Agus, 06/12).
+    embeddings: str = "openrouter"
+    url_embeddings: str = "https://openrouter.ai/api/v1/embeddings"
+    modelo_embeddings: str = "baai/bge-m3"
+    # Clave del servidor para vectorizar las consultas del buscador (que es público).
+    # Solo en .env: nunca en git ni en los logs.
+    openrouter_clave: str = ""
     # Carga el modelo al arrancar en vez de en la primera consulta.
     buscador_precarga: bool = False
     # Búsqueda guardada de referencia: aporta el texto y la fecha de la consulta
@@ -80,6 +90,24 @@ class Ajustes(BaseSettings):
     demo_consulta: str = ""
     demo_fecha: str = ""
 
+    # --- Subidas (vídeo -> transcripción -> capítulos) ------------------------
+    # Nada de lo que genera una subida se escribe en datos/demo.
+    subidas_dir: Path = Path("datos/subidas")
+    # Frase larga con la que se cifran las claves guardadas.
+    secreto: str = ""
+    # true detrás de https (la cookie de sesión solo viaja por conexión segura).
+    cookie_segura: bool = False
+    modelo_segmentacion: str = "anthropic/claude-sonnet-5.5"
+    elevenlabs_url: str = "https://api.elevenlabs.io/v1/speech-to-text"
+    openrouter_url: str = "https://eu.openrouter.ai/api/v1"
+    max_subida_bytes: int = 2 * 1024**3
+    min_libre_bytes: int = 5 * 1024**3
+    # Tamaño de cada trozo de la subida (Cloudflare rechaza cuerpos de más de 100 MB).
+    trozo_bytes: int = 64 * 1024**2
+    # Lanza el procesado al terminar la subida. "scribe" o "falso" (demo local).
+    cola_automatica: bool = True
+    transcriptor: str = "scribe"
+
     def _absoluta(self, ruta: Path) -> Path:
         ruta = ruta.expanduser()
         return ruta if ruta.is_absolute() else RAIZ / ruta
@@ -95,10 +123,18 @@ class Ajustes(BaseSettings):
         return self.datos_ruta / "indice"
 
     @property
+    def indice_subidas_ruta(self) -> Path:
+        return self.subidas_ruta / "indice"
+
+    @property
     def transcripciones_ruta(self) -> Path:
         if self.transcripciones_dir is not None:
             return self._absoluta(self.transcripciones_dir)
         return self.datos_ruta / "transcripciones"
+
+    @property
+    def subidas_ruta(self) -> Path:
+        return self._absoluta(self.subidas_dir)
 
     @property
     def videos_ruta(self) -> Path | None:

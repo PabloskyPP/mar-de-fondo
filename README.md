@@ -39,8 +39,8 @@ http://127.0.0.1:8000/api/videos debe mostrar las seis entrevistas con "disponib
 ```bash
 python -m venv .venv
 source .venv/bin/activate            # Windows: .venv\Scripts\activate
-pip install -e ".[dev]"              # portal + pruebas (sin buscador en directo).
-pip install -e ".[busqueda]"         # añade el buscador en directo (PyTorch, FAISS…; varios GB). En principio el propio programa instala esto en su debida 
+pip install -e ".[dev]"              # portal + pruebas (incluye FAISS y numpy; las consultas se vectorizan por OpenRouter).
+pip install -e ".[busqueda]"         # solo con MDF_EMBEDDINGS=local: BGE-M3 en esta máquina (PyTorch; varios GB). En principio el propio programa instala esto en su debida 
                                      # carpeta gracias a la ruta del intérprete. En caso contrario, .\.venv\Scripts\python.exe -m pip install -e ".[dev,busqueda]"
 cp .env.example .env                 # y edita MDF_VIDEOS_DIR
 
@@ -191,9 +191,34 @@ el índice (`moov`) al principio empiezan antes; se consigue con
 
 ## Buscador en directo
 
-Para activarlo: `pip install -e ".[busqueda]"` y reiniciar uvicorn. La **primera consulta
-descarga BAAI/bge-m3 (~2 GB, una sola vez) y tarda en cargarlo**; las siguientes son rápidas.
+Por defecto (`MDF_EMBEDDINGS=openrouter`) las consultas se vectorizan con `baai/bge-m3` por la API
+de OpenRouter: no hay que cargar el modelo (2,5-3 GB) en el servidor, pero hace falta
+`MDF_OPENROUTER_CLAVE` en `.env` (la clave del servidor; el buscador es público, así que no es la
+de cada usuario; nunca en git ni en logs). **Ojo con la privacidad:** `baai/bge-m3` no se sirve por la
+ruta UE de OpenRouter, así que los textos de las consultas y de los capítulos subidos salen de la UE
+(decisión de Agus del 06/12). La segmentación en capítulos sigue por la ruta UE.
+
+Con `MDF_EMBEDDINGS=local` se usa el modelo en esta máquina: `pip install -e ".[busqueda]"`, reiniciar
+uvicorn, y la **primera consulta descarga BAAI/bge-m3 (~2 GB, una sola vez) y tarda en cargarlo**.
 Para que cargue al arrancar: `MDF_BUSCADOR_PRECARGA=true`. Estado: `/api/buscador`.
+
+**Índice de la demo e índice de las subidas.** El índice de la demo (`datos/demo/indice`) no cambia
+y se sigue verificando con SHA-256. Cada entrevista subida añade sus vectores a la base de datos
+(`vectores`) y se reconstruye `datos/subidas/indice/` (`temas.faiss`, `historias.faiss` y sus
+mapas). El buscador consulta los dos índices y junta los candidatos por puntuación; si el de las
+subidas falta, está vacío o no cuadra con sus documentos, busca solo en la demo (con un aviso en el log).
+
+**Comprobarlo con la clave real** (la hace Agus al desplegar). 1) Con `MDF_OPENROUTER_CLAVE` puesta y
+`MDF_EMBEDDINGS=openrouter`, arranca el portal y lanza la consulta de `datos/demo/busqueda_referencia.json`:
+
+```bash
+curl -s --get --data-urlencode "q=Que lembran as mulleres das palilladas e das xuntanzas pola noite?" \
+  http://127.0.0.1:8000/api/buscar | python -m json.tool | head -40
+```
+
+2) Compara los primeros resultados con los de la demo (`candidatos` de `busqueda_referencia.json`: el
+primer tema es `Carmen_Vileda_Rey_seg06`). Deben coincidir los primeros y las puntuaciones deben ser
+casi iguales (el modelo es el mismo; pequeñas diferencias de coma flotante). Si no salen, mira el log.
 
 **Qué hace una consulta** (adaptación fiel del cuaderno `08_recuperacion_audiovisual`):
 
@@ -294,6 +319,148 @@ segundos. Un archivo ausente o con otro formato se ignora con un aviso en el reg
 
 Con `lugar` y `temas` aparecen los filtros de Catálogo y las entradas por tema de Inicio.
 Sin ellos no se muestra nada inventado.
+
+## Subidas: cola de proceso
+
+Al subir un vídeo desde el panel, un hilo extrae el audio y lo transcribe con
+ElevenLabs Scribe (`scribe_v2`); la entrevista se ve en cuanto hay transcripción.
+Para probarlo en local sin gastar créditos: `MDF_TRANSCRIPTOR=falso` (devuelve siempre
+`tests/datos/segmentacion/scribe_pilar.json`; solo para la demo local) y los capítulos
+salen de la anotación de ejemplo `tests/datos/segmentacion/Pilar_Barrientos_Conde_02_2.json`, sin llamar a OpenRouter.
+Con la transcripción en disco, un modelo de OpenRouter (UE, sin retención de datos;
+`MDF_MODELO_SEGMENTACION`) divide la entrevista en capítulos e historias en gallego.
+Después se vectorizan los capítulos e historias con BGE-M3 (`baai/bge-m3` por OpenRouter, **fuera de
+la UE**: decisión de Agus del 06/12; `MDF_URL_EMBEDDINGS`, `MDF_MODELO_EMBEDDINGS`), con la clave de
+OpenRouter del usuario, y se reconstruye el índice FAISS de las subidas (se paga una sola vez por
+entrevista). Con `MDF_TRANSCRIPTOR=falso` los vectores son falsos y deterministas (derivados del hash del texto).
+
+## Subir entrevistas
+
+Desde `/panel` se sube un vídeo de una entrevista; el portal extrae el audio, lo transcribe
+y lo divide en capítulos e historias, que se vectorizan e indexan: **las entrevistas subidas
+también salen en el buscador** (junto a las de la demo, que no cambia).
+
+### Requisitos
+
+- **ffmpeg** instalado y en el `PATH` (`ffmpeg -version`).
+- Variables en `.env` (ver `.env.example`):
+  - `MDF_SECRETO`: una frase larga. Cifra las claves guardadas y firma la sesión; sin ella el
+    panel está apagado («El panel no está configurado») y, si se cambia, las claves guardadas dejan de valer.
+  - `MDF_SUBIDAS_DIR`: carpeta de vídeos y datos generados (por defecto `datos/subidas`). Necesita
+    al menos 5 GB libres para aceptar una subida. Nada de esto se escribe en `datos/demo`.
+  - `MDF_MODELO_SEGMENTACION`: modelo de OpenRouter para los capítulos (por defecto `anthropic/claude-sonnet-5.5`).
+  - `MDF_COOKIE_SEGURA`: `true` detrás de https (cookie de sesión «Secure»); `false` (por defecto) en local con http.
+- Formatos `.mp4`, `.mov` o `.mkv`, como mucho 2 GB. Algunos MKV y MOV pueden no reproducirse en
+  Safari o Firefox; MP4 (H.264/AAC) es la opción segura.
+- Las subidas solo se procesan (y se retoman al reiniciar) con `MDF_COLA_AUTOMATICA=true` (el valor
+  por defecto); con `false` se quedan en «Subido, en cola».
+
+### Crear una cuenta
+
+Necesita un terminal interactivo (pide la contraseña dos veces):
+
+```bash
+.venv/bin/python -m app.usuarios crear nombre@ejemplo.org
+```
+```powershell
+.\.venv\Scripts\python.exe -m app.usuarios crear nombre@ejemplo.org
+```
+
+### Guardar las claves y subir
+
+1. Entra en `/panel/entrar` con el email y la contraseña.
+2. En `/panel/claves` guarda tu clave de **ElevenLabs** y la de **OpenRouter** (se guardan cifradas;
+   después solo se ven como `…` y los 4 últimos caracteres). Sin ellas el panel no deja subir.
+3. En `/panel` escribe el nombre de la persona, elige el idioma (gallego o castellano) y el vídeo.
+4. La página se actualiza sola mientras se procesa.
+
+### Estados de una subida
+
+| Se ve | Qué pasa |
+|---|---|
+| Subido, en cola | El vídeo está guardado y espera turno. |
+| Extrayendo el audio y transcribiendo | ffmpeg saca el audio y ElevenLabs Scribe lo transcribe. |
+| Transcrito, categorizando | ElevenLabs Scribe ya devolvió el texto; OpenRouter está creando los capítulos. |
+| Listo | Hay transcripción, capítulos e historias; la entrevista aparece en el catálogo. |
+| Error | Algo falló; el motivo se ve en la fila (p. ej. «La clave de ElevenLabs no es válida»). |
+
+**Reintentar:** en una subida con error, el botón «Reintentar» la retoma donde se quedó (no
+vuelve a pagar la transcripción si ya está guardada). Si el servidor se reinicia, las subidas
+pendientes se retoman solas.
+
+### Probar sin gastar
+
+Con `MDF_TRANSCRIPTOR=falso` no se llama a ElevenLabs ni a OpenRouter: se usan una
+transcripción y unos capítulos de ejemplo (`tests/datos/segmentacion/`). Solo para la demo local.
+
+```bash
+MDF_SECRETO="una frase larga" MDF_TRANSCRIPTOR=falso uvicorn app.main:app
+```
+```powershell
+$env:MDF_SECRETO = "una frase larga"; $env:MDF_TRANSCRIPTOR = "falso"
+.\.venv\Scripts\python.exe -m uvicorn app.main:app
+```
+
+### Base de datos
+
+Además de los JSON (que leen el catálogo y el reproductor), cada subida deja una copia
+consultable en `subidas.db`, dentro de `MDF_SUBIDAS_DIR`. Se escribe en el mismo paso que los JSON
+y las tablas se crean solas al abrir una base ya existente.
+
+| Tabla | Qué guarda |
+|---|---|
+| `usuarios` | Cuentas, contraseña con hash y claves cifradas. |
+| `subidas` | Una fila por vídeo: persona, idioma, estado y error. |
+| `transcripciones` | Una por subida: idioma, duración, texto completo y la respuesta de Scribe tal cual (`scribe`). |
+| `frases` | La transcripción dividida en frases con su inicio y fin en segundos. |
+| `capitulos` | Los capítulos: título, resumen, tiempos, texto y el registro entero (`datos`, JSON). |
+| `historias` | Las historias: título, resumen y el registro entero (`datos`, JSON). |
+
+```bash
+sqlite3 datos/subidas/subidas.db \
+  "select s.persona, f.inicio, f.texto from frases f join subidas s on s.id = f.subida_id
+   where f.texto like '%palillo%' order by f.subida_id, f.n;"
+```
+
+### Formato de la petición a ElevenLabs
+
+La petición a Scribe (modelo `scribe_v2`, tiempos por palabra, `language_code` `glg` o `spa`) se
+escribió **a partir de la especificación, sin probarla contra la API real**. Hay que confirmarla en
+la primera prueba real (ver abajo) y corregirla si ElevenLabs responde otra cosa.
+
+### Despliegue en el servidor
+
+La subida va por trozos de `MDF_TROZO_BYTES` (64 MB por defecto): el navegador parte el vídeo y el
+servidor lo junta, así que cada petición queda por debajo del límite de 100 MB que Cloudflare impone
+a los cuerpos de petición (túnel o proxy). Los trozos a medias se guardan en `videos/.trozos/` y se
+borran a las 24 h. El formulario sin JavaScript sigue usando `/panel/subir`, solo válido para vídeos
+pequeños.
+
+Plantilla: `despliegue/mar-de-fondo.service`. Pasos para quien despliega (no los hace el código):
+
+- [ ] Instalar ffmpeg y el entorno (`python -m venv .venv` + `pip install -e .`) en el servidor.
+- [ ] Crear el fichero de entorno fuera del repo con `MDF_SECRETO`, `MDF_SUBIDAS_DIR` (disco con
+      espacio, fuera del repo), `MDF_VIDEOS_DIR` y `MDF_COOKIE_SEGURA=true`.
+- [ ] Crear `<MDF_SUBIDAS_DIR>/tmp` (la plantilla ya lo hace con `ExecStartPre`) y poner `Environment=TMPDIR=` apuntando ahí en la unidad
+      (Starlette guarda las subidas de hasta 2 GB en el directorio temporal del sistema; si es
+      un disco pequeño, la subida falla).
+- [ ] Copiar y adaptar la unidad de systemd; `systemctl daemon-reload && systemctl enable --now mar-de-fondo`.
+      Debe ir con **un solo worker** (la cola vive en el proceso).
+- [ ] Publicar tras el proxy o el túnel (https), apuntando a `127.0.0.1:8090`, **limitando el
+      cuerpo de la petición a algo más de 2 GB**; en nginx: `client_max_body_size 2100m;`. Si el
+      proxy admite menos, las subidas grandes se cortan sin mensaje claro. Comprobar que no tiene
+      un tiempo de espera corto para subidas largas.
+- [ ] Crear la cuenta: `python -m app.usuarios crear <email>` (en una terminal real, no por un script).
+- [ ] Entrar en `/panel` y guardar las claves (ElevenLabs con saldo; OpenRouter con límite de gasto
+      y región UE).
+- [ ] Hecho cuando la URL responde y `/panel` pide iniciar sesión.
+
+### Primera prueba real
+
+- [ ] Subir una entrevista **corta** de verdad.
+- [ ] Anotar el tiempo total (por estado) y el coste en ElevenLabs y en OpenRouter.
+- [ ] Confirmar que ElevenLabs acepta la petición (ver «Formato de la petición a ElevenLabs»).
+- [ ] Revisar los títulos y los resúmenes de los capítulos (en gallego, aunque la entrevista sea en castellano).
 
 ## Pendiente o fuera de esta fase
 

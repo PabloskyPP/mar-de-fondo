@@ -184,6 +184,21 @@ def _buscar_en(carpeta: Path, nombre: str) -> Path | None:
     return None
 
 
+def _video_subido(ajustes: Ajustes, interview_id: str, esperado: str) -> EstadoVideo | None:
+    """Vídeo guardado por el panel en ``subidas_ruta/videos``."""
+    carpeta = ajustes.subidas_ruta / "videos"
+    for nombre in dict.fromkeys((esperado, interview_id)):
+        ruta = _buscar_en(carpeta, nombre)
+        if ruta:
+            return EstadoVideo(ruta, ruta.name)
+    # El panel guarda ``<id>.<ext>`` con la extensión original.
+    if carpeta.is_dir():
+        for hijo in sorted(carpeta.iterdir()):
+            if hijo.is_file() and hijo.stem == interview_id:
+                return EstadoVideo(hijo, hijo.name)
+    return None
+
+
 def localizar_video(
     ajustes: Ajustes, interview_id: str, nombre_mapa: str
 ) -> EstadoVideo:
@@ -203,9 +218,11 @@ def localizar_video(
         return EstadoVideo(None, ruta.name, "el archivo de MDF_VIDEOS_EXTRA no existe")
 
     if carpeta is None:
-        return EstadoVideo(None, esperado, "MDF_VIDEOS_DIR no está definido")
+        return _video_subido(ajustes, interview_id, esperado) or EstadoVideo(
+            None, esperado, "MDF_VIDEOS_DIR no está definido")
     if not carpeta.is_dir():
-        return EstadoVideo(None, esperado, "la carpeta de vídeos no existe")
+        return _video_subido(ajustes, interview_id, esperado) or EstadoVideo(
+            None, esperado, "la carpeta de vídeos no existe")
 
     candidatos = [esperado]
     if f"{interview_id}.mp4" != esperado:
@@ -214,7 +231,8 @@ def localizar_video(
         ruta = _buscar_en(carpeta, nombre)
         if ruta:
             return EstadoVideo(ruta, ruta.name)
-    return EstadoVideo(None, esperado, "no se encuentra en la carpeta de vídeos")
+    return _video_subido(ajustes, interview_id, esperado) or EstadoVideo(
+        None, esperado, "no se encuentra en la carpeta de vídeos")
 
 
 # ---------------------------------------------------------------------------
@@ -361,29 +379,36 @@ def buscar_transcripcion(ajustes: Ajustes, interview_id: str) -> Path | None:
         log.warning("MDF_TRANSCRIPCIONES_EXTRA apunta a %s, que no existe.", ruta)
         return None
 
-    if not carpeta.is_dir():
-        return None
-    for nombre in (f"{interview_id}.json", *(f"{interview_id}{s}.json" for s in _SUFIJOS_TRANSCRIPCION)):
-        ruta = _buscar_en(carpeta, nombre)
-        if ruta:
-            return ruta
+    if carpeta.is_dir():
+        for nombre in (f"{interview_id}.json", *(f"{interview_id}{s}.json" for s in _SUFIJOS_TRANSCRIPCION)):
+            ruta = _buscar_en(carpeta, nombre)
+            if ruta:
+                return ruta
 
-    objetivo = _normalizar_nombre(interview_id)
-    candidatos = []
-    for hijo in sorted(carpeta.glob("*.json")):
-        base = _normalizar_nombre(hijo.stem)
-        for sufijo in _SUFIJOS_TRANSCRIPCION:
-            if base.endswith(sufijo):
-                base = base[: -len(sufijo)]
-                break
-        if base == objetivo or objetivo.startswith(base + "_"):
-            candidatos.append(hijo)
-    if len(candidatos) == 1:
-        return candidatos[0]
-    if len(candidatos) > 1:
-        log.warning("Hay varias transcripciones posibles para %s: %s. No se usa ninguna.",
-                    interview_id, ", ".join(c.name for c in candidatos))
-    return None
+        # Un fichero exacto de las subidas gana a una coincidencia por prefijo.
+        propia = _buscar_en(ajustes.subidas_ruta / "transcripciones", f"{interview_id}.json")
+        if propia:
+            return propia
+
+        objetivo = _normalizar_nombre(interview_id)
+        candidatos = []
+        for hijo in sorted(carpeta.glob("*.json")):
+            base = _normalizar_nombre(hijo.stem)
+            for sufijo in _SUFIJOS_TRANSCRIPCION:
+                if base.endswith(sufijo):
+                    base = base[: -len(sufijo)]
+                    break
+            if base == objetivo or objetivo.startswith(base + "_"):
+                candidatos.append(hijo)
+        if len(candidatos) == 1:
+            return candidatos[0]
+        if len(candidatos) > 1:
+            log.warning("Hay varias transcripciones posibles para %s: %s. No se usa ninguna.",
+                        interview_id, ", ".join(c.name for c in candidatos))
+            return None
+
+    # Transcripciones guardadas por el panel.
+    return _buscar_en(ajustes.subidas_ruta / "transcripciones", f"{interview_id}.json")
 
 
 def _turnos(brutos: Any) -> tuple[Turno, ...]:
@@ -466,6 +491,22 @@ def cargar_catalogo(ajustes: Ajustes, cortes: Iterable["Corte"] = ()) -> Catalog
 
     caps_temas, origen_temas, personas_temas = _leer_temas(datos_dir / ajustes.temas_archivo)
     manifiesto = _leer_manifiesto_corpus(datos_dir / ajustes.manifest_corpus_archivo)
+
+    # Entrevistas subidas desde el panel: la demo manda en cualquier conflicto.
+    subidas = ajustes.subidas_ruta
+    mapa_subidas = _leer_json(subidas / "video_mapping.json")
+    if isinstance(mapa_subidas, dict) and isinstance(mapa_subidas.get("interviews"), dict):
+        entradas_mapa = {**entradas_mapa, **{k: v for k, v in mapa_subidas["interviews"].items()
+                                              if k not in entradas_mapa}}
+    caps_s, origen_s, personas_s = _leer_temas(subidas / "temas.json")
+    for iid, caps in caps_s.items():
+        if iid not in caps_temas:
+            caps_temas[iid] = caps
+            origen_temas[iid] = origen_s.get(iid, {})
+            if iid in personas_s:
+                personas_temas[iid] = personas_s[iid]
+    for iid, prov in _leer_manifiesto_corpus(subidas / "manifest_corpus.json").items():
+        manifiesto.setdefault(iid, prov)
     extra = _entrevistas_extra(datos_dir / ajustes.entrevistas_archivo)
 
     orden: list[str] = []

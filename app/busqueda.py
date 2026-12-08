@@ -57,6 +57,14 @@ class ErrorBusqueda(Exception):
     """Error previsto, con un mensaje que se puede mostrar a la persona."""
 
 
+class _IndiceSubidasInvalido(Exception):
+    """El índice de las subidas no cuadra con sus documentos: se ignora, sin tumbar el buscador."""
+
+
+_SIN_CARGAR = object()
+_FICHEROS_INDICE_SUBIDAS = ("temas.faiss", "historias.faiss", "temas_mapa.json", "historias_mapa.json")
+
+
 # ---------------------------------------------------------------------------
 # Intervalos y selección (portado del cuaderno 08)
 # ---------------------------------------------------------------------------
@@ -246,13 +254,43 @@ def _hashes_admitidos(ruta: Path) -> set[str]:
 
 
 class Corpus:
-    """Temas e historias preparados. No necesita FAISS ni el modelo."""
+    """Temas e historias preparados. No necesita FAISS ni el modelo.
 
-    def __init__(self, temas: list[dict], historias: list[dict]):
+    ``temas`` e ``historias`` son SOLO los de la demo (con ellos se comprueba su índice);
+    los de las entrevistas subidas van aparte y se usan para ``clip()`` y para el índice
+    de subidas.
+    """
+
+    def __init__(self, temas: list[dict], historias: list[dict],
+                 temas_subidas: list[dict] | None = None, historias_subidas: list[dict] | None = None):
         self.temas = temas
         self.historias = historias
-        self._por_id = {d["id"]: ("tema", d) for d in temas}
-        self._por_id.update({d["id"]: ("historia", d) for d in historias})
+        self._fijar_subidas(temas_subidas or [], historias_subidas or [])
+
+    def _fijar_subidas(self, temas: list[dict], historias: list[dict]) -> None:
+        por_id = {d["id"]: ("tema", d) for d in temas}
+        por_id.update({d["id"]: ("historia", d) for d in historias})
+        self.temas_subidas, self.historias_subidas = temas, historias
+        self.por_id_subidas = dict(por_id)
+        # La demo manda en cualquier conflicto de identificadores.
+        por_id.update({d["id"]: ("tema", d) for d in self.temas})
+        por_id.update({d["id"]: ("historia", d) for d in self.historias})
+        self._por_id = por_id  # se reasigna entero: una consulta a medias nunca ve un dict a medias
+
+    @staticmethod
+    def _leer_subidas(ajustes: Ajustes) -> tuple[list[dict], list[dict]]:
+        salida = []
+        for nombre in ("temas.json", "historias.json"):
+            try:
+                datos = _leer_json(ajustes.subidas_ruta / nombre)
+            except (OSError, ValueError):
+                datos = []
+            salida.append([d for d in datos if isinstance(d, dict) and "id" in d]
+                          if isinstance(datos, list) else [])
+        return salida[0], salida[1]
+
+    def recargar_subidas(self, ajustes: Ajustes) -> None:
+        self._fijar_subidas(*self._leer_subidas(ajustes))
 
     @classmethod
     def cargar(cls, ajustes: Ajustes) -> "Corpus | None":
@@ -264,7 +302,7 @@ class Corpus:
             return None
         if not isinstance(temas, list) or not isinstance(historias, list):
             return None
-        return cls(temas, historias)
+        return cls(temas, historias, *cls._leer_subidas(ajustes))
 
     def clip(self, clip_id: str) -> dict | None:
         """Reconstruye un clip a partir de su identificador (``<registro>__clipNN``)."""
@@ -301,6 +339,10 @@ class Buscador:
         self._modelo: Any = None
         self._error_carga: str | None = None
         self._cache: OrderedDict = OrderedDict()
+        # Índice de las entrevistas subidas (opcional): {"temas": (idx, docs), "historias": (idx, docs)}
+        self._subidas: dict[str, Any] = {}
+        self._firma_subidas: Any = _SIN_CARGAR
+        self._codificador_openrouter: Callable[[str], Any] | None = None
 
     # --- Disponibilidad ----------------------------------------------------
 
@@ -318,11 +360,15 @@ class Buscador:
                   if not (a.indice_ruta / n).is_file()]
         if faltan:
             return f"faltan archivos del índice en {a.indice_ruta.name}/: {', '.join(faltan)}"
-        modulos = ["numpy", "faiss"] + ([] if self._codificador else ["sentence_transformers"])
+        local = a.embeddings.strip().lower() == "local"
+        modulos = ["numpy", "faiss"] + (["sentence_transformers"] if local and not self._codificador else [])
         sin = [m for m in modulos if importlib.util.find_spec(m) is None]
         if sin:
             return ("faltan dependencias del buscador (" + ", ".join(sin)
                     + "); instala con: pip install -e \".[busqueda]\"")
+        if not local and not self._codificador and not a.openrouter_clave.strip():
+            return ("falta la clave de OpenRouter del servidor (MDF_OPENROUTER_CLAVE) para vectorizar "
+                    "las consultas; o pon MDF_EMBEDDINGS=local")
         return None
 
     @property
@@ -331,7 +377,8 @@ class Buscador:
 
     @property
     def modelo_cargado(self) -> bool:
-        return self._codificador is not None or self._modelo is not None
+        return (self._codificador is not None or self._modelo is not None
+                or self._ajustes.embeddings.strip().lower() != "local")  # por OpenRouter no hay nada que cargar
 
     @property
     def corpus(self) -> Corpus | None:
@@ -394,6 +441,73 @@ class Buscador:
         indices["revision_modelo"] = manifiesto.get("model_revision")
         return indices
 
+    # --- Índice de las entrevistas subidas ---------------------------------------
+
+    def _firma_actual(self) -> tuple:
+        a = self._ajustes
+        rutas = [a.indice_subidas_ruta / n for n in _FICHEROS_INDICE_SUBIDAS]
+        rutas += [a.subidas_ruta / "temas.json", a.subidas_ruta / "historias.json"]
+        firma = []
+        for ruta in rutas:
+            try:
+                st = ruta.stat()
+                firma.append((st.st_mtime_ns, st.st_size))
+            except OSError:
+                firma.append(None)
+        return tuple(firma)
+
+    def _actualizar_subidas(self) -> None:
+        """Recarga el índice de subidas si cambió (o si la cola avisó). Barato si no hay cambios."""
+        if self._corpus is None:
+            return
+        with self._cerrojo:
+            firma = self._firma_actual()
+            if firma == self._firma_subidas:
+                return
+            self._corpus.recargar_subidas(self._ajustes)
+            self._subidas = self._leer_indices_subidas()
+            self._firma_subidas = firma
+            self._cache.clear()
+
+    def recargar_subidas(self) -> None:
+        """La cola avisa de que hay entrevistas nuevas: el índice se vuelve a leer en la próxima consulta."""
+        with self._cerrojo:
+            self._firma_subidas = _SIN_CARGAR
+            self._cache.clear()
+
+    def _leer_indices_subidas(self) -> dict[str, Any]:
+        import faiss
+
+        carpeta = self._ajustes.indice_subidas_ruta
+        tipos = {"temas": "tema", "historias": "historia"}
+        salida: dict[str, Any] = {}
+        try:
+            for nombre, tipo in tipos.items():
+                ruta_idx, ruta_mapa = carpeta / f"{nombre}.faiss", carpeta / f"{nombre}_mapa.json"
+                if not ruta_idx.is_file() or not ruta_mapa.is_file():
+                    continue
+                idx, mapa = faiss.read_index(str(ruta_idx)), _leer_json(ruta_mapa)
+                if not isinstance(mapa, list):
+                    raise _IndiceSubidasInvalido(f"{nombre}: el mapa no es una lista")
+                if idx.ntotal == 0 and not mapa:
+                    continue  # vacío: se busca solo en la demo
+                if idx.d != DIMENSION or idx.metric_type != faiss.METRIC_INNER_PRODUCT:
+                    raise _IndiceSubidasInvalido(f"{nombre}: índice FAISS incompatible")
+                if len(mapa) != idx.ntotal:
+                    raise _IndiceSubidasInvalido(f"{nombre}: el mapa y el índice tienen distinto tamaño")
+                docs = []
+                for posicion, ref in enumerate(mapa):
+                    conocido = self._corpus.por_id_subidas.get(ref.get("id"))
+                    if ref.get("faiss_row") != posicion or conocido is None or conocido[0] != tipo:
+                        raise _IndiceSubidasInvalido(
+                            f"{nombre}: la fila {posicion} ({ref.get('id')!r}) no corresponde a ningún documento")
+                    docs.append(conocido[1])
+                salida[nombre] = (idx, docs)
+        except (_IndiceSubidasInvalido, OSError, ValueError, RuntimeError, AttributeError) as exc:
+            log.warning("Se ignora el índice de las entrevistas subidas: %s", exc)
+            return {}
+        return salida
+
     def _cargar_modelo(self):
         with self._cerrojo:
             if self._modelo is not None:
@@ -425,7 +539,7 @@ class Buscador:
     def precargar(self) -> None:
         """Carga índices y modelo ahora (por defecto se hace en la primera consulta)."""
         self._cargar_indices()
-        if self._codificador is None:
+        if self._codificador is None and self._ajustes.embeddings.strip().lower() == "local":
             self._cargar_modelo()
 
     # --- Consulta ------------------------------------------------------------
@@ -436,6 +550,11 @@ class Buscador:
 
         if self._codificador is not None:
             v = self._codificador(pregunta)
+        elif self._ajustes.embeddings.strip().lower() != "local":
+            if self._codificador_openrouter is None:
+                from .vectores import codificador_openrouter  # aquí para no importarse en círculo
+                self._codificador_openrouter = codificador_openrouter(self._ajustes)
+            v = self._codificador_openrouter(pregunta)
         else:
             with self._cerrojo:
                 v = self._cargar_modelo().encode([pregunta], convert_to_numpy=True,
@@ -463,43 +582,54 @@ class Buscador:
         return consulta, tipo, [t.strip() for t in terminos]
 
     def recuperar_candidatos(self, pregunta: str, k_por_indice: int = K_POR_INDICE,
-                             tipo: str = "ambos", terminos: list[str] | None = None) -> dict[str, list[dict]]:
-        """Candidatos de cada índice por separado; SIN umbral automático de aceptación."""
+                             tipo: str = "ambos", terminos: list[str] | None = None,
+                             vector: Any = None) -> dict[str, list[dict]]:
+        """Candidatos de cada índice por separado; SIN umbral automático de aceptación.
+
+        ``vector``: el de la consulta, si ya se calculó (``buscar`` lo hace fuera del cerrojo).
+        """
         indices = self._cargar_indices()
+        with self._cerrojo:
+            self._actualizar_subidas()
+            subidas = self._subidas
         terminos = terminos or []
-        v = self._vector(pregunta)
+        v = vector if vector is not None else self._vector(pregunta)
 
         colecciones = []
         if tipo in ("ambos", "temas"):
-            colecciones.append(("tema", *indices["temas"]))
+            colecciones.append(("tema", [indices["temas"]] + ([subidas["temas"]] if "temas" in subidas else [])))
         if tipo in ("ambos", "historias"):
-            colecciones.append(("historia", *indices["historias"]))
+            colecciones.append(("historia", [indices["historias"]]
+                                + ([subidas["historias"]] if "historias" in subidas else [])))
 
         salidas: dict[str, list[dict]] = {"tema": [], "historia": []}
-        for clase, idx, docs in colecciones:
-            # Con filtro literal se examina TODO el índice: un término raro no debe
-            # quedar fuera solo por no figurar entre los primeros vecinos.
-            cuantos = idx.ntotal if terminos else min(k_por_indice, idx.ntotal)
-            dist, filas = idx.search(v, cuantos)
-            for d, fila in zip(dist[0], filas[0]):
-                if int(fila) < 0:
-                    continue
-                doc = docs[int(fila)]
-                if not contiene_terminos(doc, terminos):
-                    continue
+        for clase, fuentes_indice in colecciones:
+            # Los de la demo y los de las subidas se juntan por puntuación antes de cortar.
+            hallazgos: list[tuple[float, dict]] = []
+            for idx, docs in fuentes_indice:
+                # Con filtro literal se examina TODO el índice: un término raro no debe
+                # quedar fuera solo por no figurar entre los primeros vecinos.
+                cuantos = idx.ntotal if terminos else min(k_por_indice, idx.ntotal)
+                dist, filas = idx.search(v, cuantos)
+                for d, fila in zip(dist[0], filas[0]):
+                    if int(fila) < 0:
+                        continue
+                    doc = docs[int(fila)]
+                    if contiene_terminos(doc, terminos):
+                        hallazgos.append((float(d), doc))
+            hallazgos.sort(key=lambda h: -h[0])  # estable: a igual puntuación, primero la demo
+            for d, doc in hallazgos[:k_por_indice]:
                 salidas[clase].append({
                     "id": doc["id"], "tipo": clase, "interview_id": doc["interview_id"],
                     "speaker": doc["speaker"], "title": doc["title"],
                     "summary": doc.get("summary", ""),
-                    "score_coseno": float(d),
+                    "score_coseno": d,
                     "rank_en_su_indice": len(salidas[clase]) + 1,
                     "quality_flags": doc.get("quality_flags", []),
                     "fuentes": fuentes(doc),
                     "related_topic_ids": doc.get("related_topic_ids", []) if clase == "historia" else [doc["id"]],
                     "story_ids": doc.get("story_ids", []) if clase == "tema" else [doc["id"]],
                 })
-                if len(salidas[clase]) >= k_por_indice:
-                    break
         return salidas
 
     def buscar(self, consulta: str, tipo: str = "ambos", terminos: list[str] | None = None,
@@ -508,10 +638,18 @@ class Buscador:
         consulta, tipo, terminos = self.validar_entrada(consulta, tipo, terminos)
         clave = (consulta, tipo, tuple(terminos), k_por_indice)
         with self._cerrojo:
+            self._actualizar_subidas()  # antes de la caché: si hay entrevistas nuevas, no sirve lo guardado
             if clave in self._cache:
                 self._cache.move_to_end(clave)
                 return self._cache[clave]
-            candidatos = self.recuperar_candidatos(consulta, k_por_indice, tipo, terminos)
+        self._cargar_indices()
+        # Vectorizar puede tardar (red): fuera del cerrojo, para no frenar otras consultas ni la recarga.
+        vector = self._vector(consulta)
+        with self._cerrojo:
+            if clave in self._cache:  # otra consulta igual terminó mientras tanto
+                self._cache.move_to_end(clave)
+                return self._cache[clave]
+            candidatos = self.recuperar_candidatos(consulta, k_por_indice, tipo, terminos, vector)
             elegidos, rechazados = seleccionar_fragmentos(candidatos, max_fragmentos=None)
             resultado = {
                 "consulta": consulta, "terminos_obligatorios": terminos,
