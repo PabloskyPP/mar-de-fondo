@@ -322,6 +322,9 @@ def crear_app(
         app.state.plan = construir_plan(busqueda.cortes)
         app.state.corpus = buscador.corpus if buscador is not None else Corpus.cargar(ajustes)
         app.state.buscador = buscador or Buscador(ajustes, app.state.corpus)
+        # Cada cuenta busca solo en sus subidas (y en la demo, que es de todos).
+        if hasattr(app.state.buscador, "fijar_propios"):
+            app.state.buscador.fijar_propios(app.state.almacen.interview_ids_de)
 
         if (ajustes.embeddings.strip().lower() != "local" and not ajustes.openrouter_clave.strip()
                 and buscador is None):
@@ -360,6 +363,13 @@ def crear_app(
         def al_indexar() -> None:
             app.state.buscador.recargar_subidas()
 
+        def refrescar() -> None:
+            """Tras borrar una entrevista: catálogo e índices de búsqueda al día."""
+            al_terminar()
+            al_indexar()
+
+        app.state.refrescar = refrescar
+
         app.state.cola = Cola(ajustes, app.state.almacen, transcriptor, segmentador, al_terminar,
                               al_indexar, enviar_vectores)
         if ajustes.cola_automatica:
@@ -392,9 +402,23 @@ def crear_app(
         ancla_corte=ancla_corte,
     )
 
+    def usuario_id_de(request: Request) -> int | None:
+        """Cuenta de la sesión, si existe todavía. Sin sesión: visitante (solo la demo)."""
+        if "session" not in request.scope:
+            return None
+        uid = request.session.get("usuario_id")
+        if not isinstance(uid, int) or request.app.state.almacen.usuario(uid) is None:
+            return None
+        return uid
+
+    def catalogo_de(request: Request) -> Catalogo:
+        """El catálogo que puede ver quien hace la petición: la demo y sus propias subidas."""
+        s = request.app.state
+        return s.catalogo.vista(usuario_id_de(request), s.almacen.propietarios())
+
     def estado(request: Request):
         s = request.app.state
-        return s.busqueda, s.catalogo, s.plan
+        return s.busqueda, catalogo_de(request), s.plan
 
     async def resolver_busqueda(request: Request, q: str, tipo: str, terminos: str):
         """(búsqueda, plan, aviso): en directo si se puede; si no, la guardada y por qué."""
@@ -405,7 +429,8 @@ def crear_app(
         if motivo:
             return s.busqueda, s.plan, f"El buscador en directo no está disponible: {motivo}."
         try:
-            resultado = await run_in_threadpool(s.buscador.buscar, q, tipo, terminos_de(terminos))
+            resultado = await run_in_threadpool(s.buscador.buscar, q, tipo, terminos_de(terminos),
+                                                usuario_id=usuario_id_de(request))
         except ErrorBusqueda as exc:
             return s.busqueda, s.plan, f"No se ha podido buscar: {exc}."
         except Exception:  # un fallo inesperado no debe tumbar la página
@@ -450,7 +475,7 @@ def crear_app(
 
     @app.get("/resultados", response_class=HTMLResponse)
     async def pagina_resultados(request: Request, q: str = "", tipo: str = "ambos", terminos: str = ""):
-        catalogo = request.app.state.catalogo
+        catalogo = catalogo_de(request)
         q = q.strip()
         tipo = tipo if tipo in TIPOS else "ambos"
         terminos = ", ".join(terminos_de(terminos))
@@ -576,7 +601,8 @@ def crear_app(
         if motivo:
             return JSONResponse({"detail": f"El buscador en directo no está disponible: {motivo}."}, status_code=503)
         try:
-            resultado = await run_in_threadpool(buscador.buscar, q, tipo, terminos_de(terminos))
+            resultado = await run_in_threadpool(buscador.buscar, q, tipo, terminos_de(terminos),
+                                                usuario_id=usuario_id_de(request))
         except ErrorBusqueda as exc:
             return JSONResponse({"detail": str(exc)}, status_code=422)
         busqueda = busqueda_en_directo(resultado)

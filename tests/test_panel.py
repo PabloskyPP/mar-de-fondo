@@ -75,10 +75,10 @@ def test_subir_video_aparece_como_subido(cliente_panel, video_corto):
     assert r.status_code == 303 and r.headers["location"] == "/panel"
     datos = cliente_panel.get("/panel/api/subidas").json()
     assert len(datos) == 1
-    assert datos[0]["interview_id"] == "Maria_Prueba"
+    assert datos[0]["interview_id"] == "u1_Maria_Prueba"
     assert datos[0]["estado"] == "subido" and datos[0]["estado_texto"] == "Subido, en cola"
     assert "Maria Prueba" not in str(datos[0]["id"])
-    assert _ficheros_videos(cliente_panel) == ["Maria_Prueba.mp4"]
+    assert _ficheros_videos(cliente_panel) == ["u1_Maria_Prueba.mp4"]
     assert "Subido, en cola" in cliente_panel.get("/panel").text
 
 
@@ -126,12 +126,11 @@ def test_rechazos(cliente_panel, video_corto, tmp_path):
     assert _ficheros_videos(cliente_panel) == []
 
     rechaza("Escribe el nombre de la persona entrevistada", persona="???")
-    rechaza("Ya existe una entrevista con ese nombre", persona="Pilar Barrientos Conde 02 2")
 
     assert _subir(cliente_panel, video_corto).status_code == 303
-    assert _ficheros_videos(cliente_panel) == ["Maria_Prueba.mp4"]
+    assert _ficheros_videos(cliente_panel) == ["u1_Maria_Prueba.mp4"]
     rechaza("Ya existe una entrevista con ese nombre")
-    assert _ficheros_videos(cliente_panel) == ["Maria_Prueba.mp4"]
+    assert _ficheros_videos(cliente_panel) == ["u1_Maria_Prueba.mp4"]
 
 
 @requiere_ffmpeg
@@ -179,7 +178,7 @@ def test_fallo_al_registrar_no_deja_fichero_huerfano(cliente_panel, video_corto,
     assert _ficheros_videos(cliente_panel) == []
     monkeypatch.undo()
     assert _subir(cliente_panel, video_corto).status_code == 303
-    assert _ficheros_videos(cliente_panel) == ["Maria_Prueba.mp4"]
+    assert _ficheros_videos(cliente_panel) == ["u1_Maria_Prueba.mp4"]
 
 
 def test_content_length_excesivo_se_corta_antes_de_leer(tmp_path, monkeypatch):
@@ -230,12 +229,14 @@ def test_panel_con_secreto_cambiado_no_da_500(tmp_path):
 
 
 @requiere_ffmpeg
-def test_nombre_con_otras_mayusculas_choca_con_la_demo(cliente_panel, video_corto):
+def test_nombre_de_la_demo_no_choca_ni_la_sustituye(cliente_panel, video_corto):
+    """El nombre es solo lo visible: el identificador interno lleva la cuenta delante."""
     entrar(cliente_panel)
     cliente_panel.post("/panel/claves", data=CLAVES)
     r = _subir(cliente_panel, video_corto, persona="pilar barrientos conde 02 2")
-    assert r.status_code == 400 and "Ya existe una entrevista con ese nombre" in r.text
-    assert _ficheros_videos(cliente_panel) == []
+    assert r.status_code == 303
+    assert _ficheros_videos(cliente_panel) == ["u1_pilar_barrientos_conde_02_2.mp4"]
+    assert cliente_panel.get("/entrevista/Pilar_Barrientos_Conde_02_2").status_code == 200
 
 
 @requiere_ffmpeg

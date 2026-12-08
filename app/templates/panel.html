@@ -53,7 +53,7 @@
           <td>{{ textos_estado.get(s.estado, s.estado) }}</td>
           <td>{{ s.error or "" }}</td>
           <td>{{ s.actualizado | replace("T", " ") | replace("Z", "") }}</td>
-          <td>{% if s.estado == 'error' %}<form method="post" action="/panel/subidas/{{ s.id }}/reintentar"><button class="boton" type="submit">Reintentar</button></form>{% endif %}</td>
+          <td>{% if s.estado == 'error' %}<form method="post" action="/panel/subidas/{{ s.id }}/reintentar"><button class="boton" type="submit">Reintentar</button></form>{% endif %}<form method="post" action="/panel/subidas/{{ s.id }}/borrar" onsubmit="return confirm('¿Borrar esta entrevista y todo lo generado?')"><button class="boton" type="submit">Borrar</button></form></td>
         </tr>
         {% endfor %}
       </tbody>

@@ -431,9 +431,25 @@ def _entrevistas_extra(ruta: Path) -> dict[str, dict[str, Any]]:
 
 
 class Catalogo:
-    def __init__(self, ajustes: Ajustes, entrevistas: Iterable[Entrevista]):
+    def __init__(self, ajustes: Ajustes, entrevistas: Iterable[Entrevista],
+                 publicas: Iterable[str] | None = None):
         self._ajustes = ajustes
         self._entrevistas = {e.interview_id: e for e in entrevistas}
+        # La demo es pública y compartida; lo demás (las subidas) tiene dueño.
+        self._publicas = frozenset(self._entrevistas if publicas is None else publicas)
+
+    def es_publica(self, interview_id: str) -> bool:
+        return interview_id in self._publicas
+
+    def vista(self, usuario_id: int | None, propietarios: dict[str, int]) -> "Catalogo":
+        """Lo que puede ver una cuenta (o un visitante, con ``None``): la demo y sus subidas.
+
+        Una entrevista subida sin fila en la base (borrada o huérfana) no la ve nadie.
+        """
+        visibles = [e for e in self._entrevistas.values()
+                    if e.interview_id in self._publicas
+                    or (usuario_id is not None and propietarios.get(e.interview_id) == usuario_id)]
+        return Catalogo(self._ajustes, visibles, self._publicas)
 
     def __len__(self) -> int:
         return len(self._entrevistas)
@@ -477,6 +493,7 @@ class Catalogo:
 
 def cargar_catalogo(ajustes: Ajustes, cortes: Iterable["Corte"] = ()) -> Catalogo:
     datos_dir = ajustes.datos_ruta
+    cortes = list(cortes)
 
     mapa = _leer_json(datos_dir / ajustes.mapa_videos_archivo) or {}
     entradas_mapa = mapa.get("interviews", {}) if isinstance(mapa, dict) else {}
@@ -491,6 +508,9 @@ def cargar_catalogo(ajustes: Ajustes, cortes: Iterable["Corte"] = ()) -> Catalog
 
     caps_temas, origen_temas, personas_temas = _leer_temas(datos_dir / ajustes.temas_archivo)
     manifiesto = _leer_manifiesto_corpus(datos_dir / ajustes.manifest_corpus_archivo)
+
+    extra = _entrevistas_extra(datos_dir / ajustes.entrevistas_archivo)
+    publicas = {*entradas_mapa, *(c.interview_id for c in cortes), *caps_temas, *extra}
 
     # Entrevistas subidas desde el panel: la demo manda en cualquier conflicto.
     subidas = ajustes.subidas_ruta
@@ -507,7 +527,6 @@ def cargar_catalogo(ajustes: Ajustes, cortes: Iterable["Corte"] = ()) -> Catalog
                 personas_temas[iid] = personas_s[iid]
     for iid, prov in _leer_manifiesto_corpus(subidas / "manifest_corpus.json").items():
         manifiesto.setdefault(iid, prov)
-    extra = _entrevistas_extra(datos_dir / ajustes.entrevistas_archivo)
 
     orden: list[str] = []
     personas: dict[str, str] = {}
@@ -594,4 +613,4 @@ def cargar_catalogo(ajustes: Ajustes, cortes: Iterable["Corte"] = ()) -> Catalog
                 procedencia=procedencia,
             )
         )
-    return Catalogo(ajustes, entrevistas)
+    return Catalogo(ajustes, entrevistas, publicas)

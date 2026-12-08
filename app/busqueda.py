@@ -327,10 +327,17 @@ class Buscador:
 
     ``codificador`` permite inyectar una función ``texto -> vector`` (pruebas); si
     no se da, se usa BGE-M3 con ``sentence_transformers``.
+
+    Aislamiento entre cuentas: el índice de la demo es público y compartido; las entrevistas
+    subidas se buscan en el índice propio de cada cuenta (``indice/u<cuenta>/``), y solo si la
+    consulta llega con ``usuario_id``. ``propios`` (``usuario_id -> interview_id`` de la cuenta)
+    sirve para rechazar un índice que contenga documentos de otra cuenta. La caché lleva la
+    cuenta en la clave: la misma consulta desde dos cuentas no comparte resultados.
     """
 
     def __init__(self, ajustes: Ajustes, corpus: Corpus | None = None,
-                 codificador: Callable[[str], Any] | None = None):
+                 codificador: Callable[[str], Any] | None = None,
+                 propios: Callable[[int], set[str]] | None = None):
         self._ajustes = ajustes
         self._corpus = corpus
         self._codificador = codificador
@@ -339,9 +346,11 @@ class Buscador:
         self._modelo: Any = None
         self._error_carga: str | None = None
         self._cache: OrderedDict = OrderedDict()
-        # Índice de las entrevistas subidas (opcional): {"temas": (idx, docs), "historias": (idx, docs)}
-        self._subidas: dict[str, Any] = {}
-        self._firma_subidas: Any = _SIN_CARGAR
+        # Índices de las entrevistas subidas, por cuenta:
+        # {usuario_id: (firma, {"temas": (idx, docs), "historias": (idx, docs)})}
+        self._subidas: dict[int, tuple[Any, dict[str, Any]]] = {}
+        self._firma_corpus: Any = _SIN_CARGAR
+        self._propios = propios
         self._codificador_openrouter: Callable[[str], Any] | None = None
 
     # --- Disponibilidad ----------------------------------------------------
@@ -443,10 +452,15 @@ class Buscador:
 
     # --- Índice de las entrevistas subidas ---------------------------------------
 
-    def _firma_actual(self) -> tuple:
-        a = self._ajustes
-        rutas = [a.indice_subidas_ruta / n for n in _FICHEROS_INDICE_SUBIDAS]
-        rutas += [a.subidas_ruta / "temas.json", a.subidas_ruta / "historias.json"]
+    def fijar_propios(self, propios: Callable[[int], set[str]] | None) -> None:
+        """Fuente de las entrevistas de cada cuenta (``Almacen.interview_ids_de``)."""
+        with self._cerrojo:
+            self._propios = propios
+            self._subidas.clear()
+            self._cache.clear()
+
+    @staticmethod
+    def _firma(rutas: list[Path]) -> tuple:
         firma = []
         for ruta in rutas:
             try:
@@ -456,29 +470,49 @@ class Buscador:
                 firma.append(None)
         return tuple(firma)
 
-    def _actualizar_subidas(self) -> None:
-        """Recarga el índice de subidas si cambió (o si la cola avisó). Barato si no hay cambios."""
-        if self._corpus is None:
+    def _carpeta_cuenta(self, usuario_id: int) -> Path:
+        return self._ajustes.indice_subidas_ruta / f"u{int(usuario_id)}"
+
+    def _actualizar_corpus(self) -> None:
+        """Relee los documentos de las subidas si cambiaron. Llamar con el cerrojo."""
+        a = self._ajustes
+        firma = self._firma([a.subidas_ruta / "temas.json", a.subidas_ruta / "historias.json"])
+        if firma == self._firma_corpus:
             return
-        with self._cerrojo:
-            firma = self._firma_actual()
-            if firma == self._firma_subidas:
-                return
-            self._corpus.recargar_subidas(self._ajustes)
-            self._subidas = self._leer_indices_subidas()
-            self._firma_subidas = firma
-            self._cache.clear()
+        assert self._corpus is not None
+        self._corpus.recargar_subidas(a)
+        self._firma_corpus = firma
+        self._subidas.clear()
+        self._cache.clear()
+
+    def _indices_de(self, usuario_id: int | None) -> dict[str, Any]:
+        """Índice de subidas de la cuenta (recargado si cambió). Vacío sin cuenta. Con el cerrojo."""
+        if self._corpus is None or usuario_id is None:
+            return {}
+        self._actualizar_corpus()
+        propios = self._propios(usuario_id) if self._propios is not None else None
+        carpeta = self._carpeta_cuenta(usuario_id)
+        firma = (self._firma([carpeta / n for n in _FICHEROS_INDICE_SUBIDAS]),
+                 frozenset(propios) if propios is not None else None)
+        actual = self._subidas.get(usuario_id)
+        if actual is not None and actual[0] == firma:
+            return actual[1]
+        indices = self._leer_indices_subidas(carpeta, propios)
+        self._subidas[usuario_id] = (firma, indices)
+        for clave in [k for k in self._cache if k[0] == usuario_id]:
+            del self._cache[clave]
+        return indices
 
     def recargar_subidas(self) -> None:
-        """La cola avisa de que hay entrevistas nuevas: el índice se vuelve a leer en la próxima consulta."""
+        """La cola avisa de que hay cambios: los índices se vuelven a leer en la próxima consulta."""
         with self._cerrojo:
-            self._firma_subidas = _SIN_CARGAR
+            self._firma_corpus = _SIN_CARGAR
+            self._subidas.clear()
             self._cache.clear()
 
-    def _leer_indices_subidas(self) -> dict[str, Any]:
+    def _leer_indices_subidas(self, carpeta: Path, propios: set[str] | None) -> dict[str, Any]:
         import faiss
 
-        carpeta = self._ajustes.indice_subidas_ruta
         tipos = {"temas": "tema", "historias": "historia"}
         salida: dict[str, Any] = {}
         try:
@@ -501,10 +535,13 @@ class Buscador:
                     if ref.get("faiss_row") != posicion or conocido is None or conocido[0] != tipo:
                         raise _IndiceSubidasInvalido(
                             f"{nombre}: la fila {posicion} ({ref.get('id')!r}) no corresponde a ningún documento")
+                    if propios is not None and conocido[1].get("interview_id") not in propios:
+                        raise _IndiceSubidasInvalido(
+                            f"{nombre}: la fila {posicion} ({ref.get('id')!r}) no es de esta cuenta")
                     docs.append(conocido[1])
                 salida[nombre] = (idx, docs)
         except (_IndiceSubidasInvalido, OSError, ValueError, RuntimeError, AttributeError) as exc:
-            log.warning("Se ignora el índice de las entrevistas subidas: %s", exc)
+            log.warning("Se ignora el índice de las entrevistas subidas de %s: %s", carpeta.name, exc)
             return {}
         return salida
 
@@ -583,15 +620,15 @@ class Buscador:
 
     def recuperar_candidatos(self, pregunta: str, k_por_indice: int = K_POR_INDICE,
                              tipo: str = "ambos", terminos: list[str] | None = None,
-                             vector: Any = None) -> dict[str, list[dict]]:
+                             vector: Any = None, usuario_id: int | None = None) -> dict[str, list[dict]]:
         """Candidatos de cada índice por separado; SIN umbral automático de aceptación.
 
         ``vector``: el de la consulta, si ya se calculó (``buscar`` lo hace fuera del cerrojo).
+        ``usuario_id``: cuenta que consulta; sin ella solo se busca en la demo.
         """
         indices = self._cargar_indices()
         with self._cerrojo:
-            self._actualizar_subidas()
-            subidas = self._subidas
+            subidas = self._indices_de(usuario_id)
         terminos = terminos or []
         v = vector if vector is not None else self._vector(pregunta)
 
@@ -633,12 +670,15 @@ class Buscador:
         return salidas
 
     def buscar(self, consulta: str, tipo: str = "ambos", terminos: list[str] | None = None,
-               k_por_indice: int = K_POR_INDICE) -> dict:
-        """Una consulta completa. Devuelve el mismo diccionario que exporta el cuaderno 08."""
+               k_por_indice: int = K_POR_INDICE, usuario_id: int | None = None) -> dict:
+        """Una consulta completa. Devuelve el mismo diccionario que exporta el cuaderno 08.
+
+        ``usuario_id``: cuenta que consulta (demo + sus entrevistas); None = solo la demo.
+        """
         consulta, tipo, terminos = self.validar_entrada(consulta, tipo, terminos)
-        clave = (consulta, tipo, tuple(terminos), k_por_indice)
+        clave = (usuario_id, consulta, tipo, tuple(terminos), k_por_indice)
         with self._cerrojo:
-            self._actualizar_subidas()  # antes de la caché: si hay entrevistas nuevas, no sirve lo guardado
+            self._indices_de(usuario_id)  # antes de la caché: si hay entrevistas nuevas, no sirve lo guardado
             if clave in self._cache:
                 self._cache.move_to_end(clave)
                 return self._cache[clave]
@@ -649,7 +689,7 @@ class Buscador:
             if clave in self._cache:  # otra consulta igual terminó mientras tanto
                 self._cache.move_to_end(clave)
                 return self._cache[clave]
-            candidatos = self.recuperar_candidatos(consulta, k_por_indice, tipo, terminos, vector)
+            candidatos = self.recuperar_candidatos(consulta, k_por_indice, tipo, terminos, vector, usuario_id)
             elegidos, rechazados = seleccionar_fragmentos(candidatos, max_fragmentos=None)
             resultado = {
                 "consulta": consulta, "terminos_obligatorios": terminos,

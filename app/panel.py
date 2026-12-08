@@ -16,7 +16,8 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from .config import Ajustes
 from .proceso.audio import es_video
 from . import trozos
-from .subidas import Subida, Usuario, interview_id_de
+from . import borrado
+from .subidas import Subida, Usuario, interview_id_interno
 
 log = logging.getLogger("mardefondo.panel")
 
@@ -59,7 +60,8 @@ def _json_subida(s: Subida) -> dict:
     return {
         "id": s.id, "interview_id": s.interview_id, "persona": s.persona,
         "estado": s.estado, "estado_texto": TEXTO_ESTADO.get(s.estado, s.estado),
-        "error": s.error, "puede_reintentar": s.estado == "error", "actualizado": s.actualizado,
+        "error": s.error, "puede_reintentar": s.estado == "error", "puede_borrar": True,
+        "actualizado": s.actualizado,
     }
 
 
@@ -99,7 +101,8 @@ def crear_router(ajustes: Ajustes) -> APIRouter:
             return "Guarda antes tus claves de ElevenLabs y OpenRouter", "", ""
         if len(persona) > MAX_PERSONA:
             return "El nombre es demasiado largo", "", ""
-        interview_id = interview_id_de(persona)
+        # El nombre es solo lo visible: el identificador interno lleva la cuenta delante.
+        interview_id = interview_id_interno(u.id, persona)
         if not interview_id:
             return "Escribe el nombre de la persona entrevistada", "", ""
         # Los ficheros se buscan sin distinguir mayúsculas: se compara igual aquí.
@@ -396,8 +399,8 @@ def crear_router(ajustes: Ajustes) -> APIRouter:
         if not u:
             return a_entrar()
         almacen = request.app.state.almacen
-        subida = await run_in_threadpool(almacen.subida, subida_id)
-        if subida is None or subida.usuario_id != u.id:
+        subida = await run_in_threadpool(almacen.subida_de, u.id, subida_id)
+        if subida is None:
             raise HTTPException(404, "No existe esa subida")
         if subida.estado != "error":
             raise HTTPException(400, "Solo se pueden reintentar las subidas con error")
@@ -406,6 +409,23 @@ def crear_router(ajustes: Ajustes) -> APIRouter:
         cola = getattr(request.app.state, "cola", None)
         if cola is not None:
             cola.avisar()
+        return RedirectResponse("/panel", status_code=303)
+
+    @router.post("/subidas/{subida_id}/borrar")
+    async def borrar(request: Request, subida_id: int):
+        if not ajustes.secreto:
+            return apagado()
+        u = usuario_de(request)
+        if not u:
+            return a_entrar()
+        almacen = request.app.state.almacen
+        # Solo el dueño: una subida ajena responde igual que una que no existe.
+        if await run_in_threadpool(almacen.subida_de, u.id, subida_id) is None:
+            raise HTTPException(404, "No existe esa subida")
+        await run_in_threadpool(borrado.borrar_entrevista, ajustes, almacen, subida_id, u.id)
+        refrescar = getattr(request.app.state, "refrescar", None)
+        if refrescar is not None:
+            await run_in_threadpool(refrescar)
         return RedirectResponse("/panel", status_code=303)
 
     return router

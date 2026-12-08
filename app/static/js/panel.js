@@ -73,6 +73,20 @@ if (typeof module !== "undefined") module.exports = { planTrozos: planTrozos, cl
         form.appendChild(boton);
         tdAccion.appendChild(form);
       }
+      if (s.puede_borrar) {
+        var formBorrar = document.createElement("form");
+        formBorrar.method = "post";
+        formBorrar.action = "/panel/subidas/" + encodeURIComponent(s.id) + "/borrar";
+        formBorrar.addEventListener("submit", function (ev) {
+          if (!window.confirm("¿Borrar esta entrevista y todo lo generado?")) ev.preventDefault();
+        });
+        var botonBorrar = document.createElement("button");
+        botonBorrar.className = "boton";
+        botonBorrar.type = "submit";
+        botonBorrar.textContent = "Borrar";
+        formBorrar.appendChild(botonBorrar);
+        tdAccion.appendChild(formBorrar);
+      }
       tr.appendChild(tdAccion);
       cuerpo.appendChild(tr);
     });

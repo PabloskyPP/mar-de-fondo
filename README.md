@@ -204,9 +204,17 @@ Para que cargue al arrancar: `MDF_BUSCADOR_PRECARGA=true`. Estado: `/api/buscado
 
 **Índice de la demo e índice de las subidas.** El índice de la demo (`datos/demo/indice`) no cambia
 y se sigue verificando con SHA-256. Cada entrevista subida añade sus vectores a la base de datos
-(`vectores`) y se reconstruye `datos/subidas/indice/` (`temas.faiss`, `historias.faiss` y sus
-mapas). El buscador consulta los dos índices y junta los candidatos por puntuación; si el de las
-subidas falta, está vacío o no cuadra con sus documentos, busca solo en la demo (con un aviso en el log).
+(`vectores`) y se reconstruye el índice de su cuenta, `datos/subidas/indice/u<cuenta>/`
+(`temas.faiss`, `historias.faiss` y sus mapas). El buscador consulta el índice de la demo y el de la
+cuenta con sesión, y junta los candidatos por puntuación; si el de la cuenta falta, está vacío o no
+cuadra con sus documentos, busca solo en la demo (con un aviso en el log).
+
+**Aislamiento entre cuentas.** La demo es pública y compartida. Lo subido solo lo ve su cuenta, en
+catálogo, fichas, resultados, vídeos y `/api/*`; la caché de búsqueda distingue la cuenta. El nombre
+visible es solo eso: el identificador interno es `u<cuenta>_<nombre>`, así que dos cuentas pueden usar
+el mismo nombre. «Borrar» en el panel (`POST /panel/subidas/<id>/borrar`) quita la fila, los vectores,
+los ficheros, las entradas de los JSON, el índice de la cuenta y la caché; es idempotente y la cola no
+regenera lo borrado.
 
 **Comprobarlo con la clave real** (la hace Agus al desplegar). 1) Con `MDF_OPENROUTER_CLAVE` puesta y
 `MDF_EMBEDDINGS=openrouter`, arranca el portal y lanza la consulta de `datos/demo/busqueda_referencia.json`:
