@@ -216,6 +216,12 @@ el mismo nombre. «Borrar» en el panel (`POST /panel/subidas/<id>/borrar`) quit
 los ficheros, las entradas de los JSON, el índice de la cuenta y la caché; es idempotente y la cola no
 regenera lo borrado.
 
+**Migración de subidas anteriores.** Al arrancar, el portal renombra las subidas con identificador
+antiguo (sin `u<cuenta>_`) conservando su cuenta: base de datos (subida, capítulos, historias,
+vectores), JSON y ficheros derivados; quita el índice compartido de `datos/subidas/indice/` y
+reconstruye el de cada cuenta. Es idempotente. Para hacerlo sin arrancar:
+`.venv/bin/python scripts/migrar_subidas.py`.
+
 **Comprobarlo con la clave real** (la hace Agus al desplegar). 1) Con `MDF_OPENROUTER_CLAVE` puesta y
 `MDF_EMBEDDINGS=openrouter`, arranca el portal y lanza la consulta de `datos/demo/busqueda_referencia.json`:
 
