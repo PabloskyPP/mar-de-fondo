@@ -481,3 +481,28 @@ Plantilla: `despliegue/mar-de-fondo.service`. Pasos para quien despliega (no los
 Respuesta con citas por LLM («lectura asistida», segunda fase) · filtros de Resultados por
 tema y lugar (no hay esos datos en la lista) · Historias · interfaz en gallego ·
 subtítulos · créditos y condiciones de uso por material · área privada.
+
+
+## Probar el programa localmente (sin gastos de IA)
+1) Activar el entorno virtual del programa, ejecutar en terminal este script: 
+py -3.11 -m venv .venv
+2) Y luego este:
+.\.venv\Scripts\Activate.ps1
+3) Actualizar pip:
+python -m pip install --upgrade pip
+4) Y dependencias de desarrollo:
+python -m pip install -e ".[dev]"
+5) Copiar archivos de ejemplo:
+Copy-Item .env.example .env
+6) Añadir líneas de código a .env:
+MDF_VIDEOS_DIR=videos
+MDF_SUBIDAS_DIR=datos/prueba-subidas
+MDF_SECRETO=pon-aqui-una-frase-larga-y-privada
+MDF_COOKIE_SEGURA=false
+MDF_COLA_AUTOMATICA=false
+MDF_TRANSCRIPTOR=falso
+7) Arrancar el servidor y abrir la web:
+python -m uvicorn app.main:app --reload
+Abrir el navegador en http://127.0.0.1:8000/
+8) Para probar funciones de acceso a cuenta, primero tienes que crear una cuenta local, ejecuta el script:
+python crear_cuenta_local.py              *Antes en este mismo archivo puedes escribir el correo o correos de cuenta(s) que quieres registrar
