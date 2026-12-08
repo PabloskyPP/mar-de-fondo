@@ -19,7 +19,13 @@ from app import seguridad
 
 log = logging.getLogger("mardefondo.subidas")
 
-ESTADOS = ("subido", "audio", "transcrito", "categorizado", "error")
+# «indexar»: los datos están completos pero hay que rehacer el índice de búsqueda de su proyecto
+# (p. ej. tras mover o copiar si falló la reconstrucción). La cola lo hace sin llamar a servicios externos.
+ESTADOS = ("subido", "audio", "transcrito", "categorizado", "indexar", "error")
+# Estados en los que la cola no tiene nada en marcha: solo entonces se puede mover o copiar.
+ESTADOS_QUIETOS = ("categorizado", "error")
+NOMBRE_PROYECTO_INICIAL = "Proyecto inicial"
+MAX_NOMBRE_PROYECTO = 80
 
 
 @dataclass(frozen=True)
@@ -41,6 +47,15 @@ class Subida:
     error: str | None
     creado: str  # ISO 8601 UTC
     actualizado: str
+    proyecto_id: int | None = None  # None: subida antigua sin proyecto asignado (no la ve nadie)
+
+
+@dataclass(frozen=True)
+class Proyecto:
+    id: int
+    usuario_id: int
+    nombre: str
+    creado: str
 
 
 def _ahora() -> str:
@@ -55,15 +70,17 @@ def interview_id_de(persona: str) -> str:
     return re.sub(r"[^A-Za-z0-9]+", "_", sin_marcas).strip("_")
 
 
-def interview_id_interno(usuario_id: int, persona: str) -> str:
-    """Identificador interno de una entrevista subida: «u<cuenta>_<nombre>».
+def interview_id_interno(proyecto_id: int, persona: str) -> str:
+    """Identificador interno de una entrevista subida: «p<proyecto>_<nombre>».
 
-    El nombre visible es ``persona``; el identificador lleva la cuenta delante para que dos
-    cuentas puedan subir entrevistas con el mismo nombre sin que choquen sus ficheros, capítulos
-    (``…_seg01``), historias (``…_hist01``) ni vectores. Vacío si el nombre no deja nada.
+    El nombre visible es ``persona``; el identificador lleva el proyecto delante para que dos
+    proyectos (de la misma cuenta o de otras) puedan tener entrevistas con el mismo nombre sin que
+    choquen sus ficheros, capítulos (``…_seg01``), historias (``…_hist01``) ni vectores. El
+    identificador es único en toda la base y no cambia al mover la entrevista a otro proyecto.
+    Vacío si el nombre no deja nada.
     """
     base = interview_id_de(persona)
-    return f"u{int(usuario_id)}_{base}" if base else ""
+    return f"p{int(proyecto_id)}_{base}" if base else ""
 
 
 _ESQUEMA = """
@@ -74,6 +91,13 @@ CREATE TABLE IF NOT EXISTS usuarios (
     clave_elevenlabs TEXT,
     clave_openrouter TEXT,
     creado TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS proyectos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    usuario_id INTEGER NOT NULL REFERENCES usuarios(id),
+    nombre TEXT NOT NULL,
+    creado TEXT NOT NULL,
+    UNIQUE (usuario_id, nombre)
 );
 CREATE TABLE IF NOT EXISTS subidas (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -129,7 +153,8 @@ CREATE TABLE IF NOT EXISTS vectores (
 );
 """
 
-_COLUMNAS_SUBIDA = "id, usuario_id, interview_id, persona, idioma, video, estado, error, creado, actualizado"
+_COLUMNAS_SUBIDA = ("id, usuario_id, interview_id, persona, idioma, video, estado, error, creado, actualizado, "
+                    "proyecto_id")
 
 
 def _subida(fila) -> Subida | None:
@@ -143,6 +168,12 @@ class Almacen:
         self.ruta_db.parent.mkdir(parents=True, exist_ok=True)
         with closing(self._conexion()) as con, con:
             con.executescript(_ESQUEMA)
+            columnas = {c[1] for c in con.execute("PRAGMA table_info(subidas)")}
+            if "proyecto_id" not in columnas:
+                # Bases anteriores a los proyectos: la columna queda vacía hasta que
+                # ``app.migracion`` asigne cada subida al proyecto inicial de su cuenta.
+                con.execute("ALTER TABLE subidas ADD COLUMN proyecto_id INTEGER REFERENCES proyectos(id)")
+            con.execute("CREATE INDEX IF NOT EXISTS subidas_proyecto ON subidas (proyecto_id)")
 
     def _conexion(self) -> sqlite3.Connection:
         con = sqlite3.connect(self.ruta_db, timeout=10)
@@ -237,16 +268,105 @@ class Almacen:
     # confianza). Las rutas de usuario usan los que exigen ``usuario_id``, que comprueban la
     # propiedad en la propia consulta.
 
+    # --- Proyectos -----------------------------------------------------------
+    #
+    # Cuenta -> proyectos -> subidas -> datos derivados. Los métodos que reciben ``usuario_id``
+    # comprueban la titularidad del proyecto en la propia consulta.
+
+    def crear_proyecto(self, usuario_id: int, nombre: str) -> Proyecto:
+        nombre = " ".join((nombre or "").split())
+        if not nombre:
+            raise ValueError("Escribe el nombre del proyecto")
+        if len(nombre) > MAX_NOMBRE_PROYECTO:
+            raise ValueError("El nombre del proyecto es demasiado largo")
+        try:
+            with closing(self._conexion()) as con, con:
+                cur = con.execute("INSERT INTO proyectos (usuario_id, nombre, creado) VALUES (?, ?, ?)",
+                                  (usuario_id, nombre, _ahora()))
+        except sqlite3.IntegrityError as e:
+            if "FOREIGN KEY" in str(e).upper():
+                raise ValueError(f"No existe la cuenta {usuario_id}") from e
+            raise ValueError("Ya tienes un proyecto con ese nombre") from e
+        return self.proyecto(cur.lastrowid)
+
+    def proyecto(self, proyecto_id: int) -> Proyecto | None:
+        with closing(self._conexion()) as con:
+            fila = con.execute("SELECT id, usuario_id, nombre, creado FROM proyectos WHERE id = ?",
+                               (proyecto_id,)).fetchone()
+        return Proyecto(*fila) if fila else None
+
+    def proyecto_de(self, usuario_id: int, proyecto_id: int) -> Proyecto | None:
+        """El proyecto solo si es de ``usuario_id`` (None si no existe o es de otra cuenta)."""
+        if not isinstance(proyecto_id, int) or isinstance(proyecto_id, bool):
+            return None
+        with closing(self._conexion()) as con:
+            fila = con.execute(
+                "SELECT id, usuario_id, nombre, creado FROM proyectos WHERE id = ? AND usuario_id = ?",
+                (proyecto_id, usuario_id)).fetchone()
+        return Proyecto(*fila) if fila else None
+
+    def proyectos_de(self, usuario_id: int) -> list[Proyecto]:
+        with closing(self._conexion()) as con:
+            filas = con.execute("SELECT id, usuario_id, nombre, creado FROM proyectos "
+                                "WHERE usuario_id = ? ORDER BY id", (usuario_id,)).fetchall()
+        return [Proyecto(*f) for f in filas]
+
+    def proyecto_inicial(self, usuario_id: int) -> Proyecto:
+        """El primer proyecto de la cuenta; si no tiene ninguno, crea el «Proyecto inicial»."""
+        with closing(self._conexion()) as con, con:
+            con.execute("BEGIN IMMEDIATE")  # dos peticiones a la vez no crean dos
+            fila = con.execute("SELECT id FROM proyectos WHERE usuario_id = ? ORDER BY id LIMIT 1",
+                               (usuario_id,)).fetchone()
+            if fila is None:
+                nombre = NOMBRE_PROYECTO_INICIAL
+                n = 2
+                while con.execute("SELECT 1 FROM proyectos WHERE usuario_id = ? AND nombre = ?",
+                                  (usuario_id, nombre)).fetchone():
+                    nombre, n = f"{NOMBRE_PROYECTO_INICIAL} {n}", n + 1
+                fila = (con.execute("INSERT INTO proyectos (usuario_id, nombre, creado) VALUES (?, ?, ?)",
+                                    (usuario_id, nombre, _ahora())).lastrowid,)
+        return self.proyecto(fila[0])
+
+    def borrar_proyecto(self, usuario_id: int, proyecto_id: int) -> bool:
+        """Borra un proyecto vacío de la cuenta. False si no es suyo o aún tiene entrevistas."""
+        with closing(self._conexion()) as con, con:
+            con.execute("BEGIN IMMEDIATE")
+            if con.execute("SELECT 1 FROM proyectos WHERE id = ? AND usuario_id = ?",
+                           (proyecto_id, usuario_id)).fetchone() is None:
+                return False
+            if con.execute("SELECT 1 FROM subidas WHERE proyecto_id = ?", (proyecto_id,)).fetchone():
+                return False
+            con.execute("DELETE FROM proyectos WHERE id = ?", (proyecto_id,))
+        return True
+
+    # --- Subidas -----------------------------------------------------------
+    #
+    # Los métodos que reciben solo ``subida_id`` son internos (cola de proceso, servicios de
+    # confianza). Las rutas de usuario usan los que exigen ``usuario_id``, que comprueban la
+    # propiedad en la propia consulta.
+
     def crear_subida(
-        self, usuario_id: int, interview_id: str, persona: str, idioma: str, video: str
+        self, usuario_id: int, interview_id: str, persona: str, idioma: str, video: str,
+        proyecto_id: int | None = None,
     ) -> Subida:
+        """Registra la subida en ``proyecto_id`` (por defecto, el proyecto inicial de la cuenta).
+
+        El proyecto tiene que ser de la cuenta: se comprueba en la misma transacción.
+        """
+        if proyecto_id is None:
+            if self.usuario(usuario_id) is None:
+                raise ValueError(f"No existe la cuenta {usuario_id}")
+            proyecto_id = self.proyecto_inicial(usuario_id).id
         ahora = _ahora()
         try:
             with closing(self._conexion()) as con, con:
+                if con.execute("SELECT 1 FROM proyectos WHERE id = ? AND usuario_id = ?",
+                               (proyecto_id, usuario_id)).fetchone() is None:
+                    raise ValueError(f"No existe el proyecto {proyecto_id} en la cuenta {usuario_id}")
                 cur = con.execute(
                     "INSERT INTO subidas (usuario_id, interview_id, persona, idioma, video, "
-                    "estado, creado, actualizado) VALUES (?, ?, ?, ?, ?, 'subido', ?, ?)",
-                    (usuario_id, interview_id, persona, idioma, video, ahora, ahora),
+                    "estado, creado, actualizado, proyecto_id) VALUES (?, ?, ?, ?, ?, 'subido', ?, ?, ?)",
+                    (usuario_id, interview_id, persona, idioma, video, ahora, ahora, proyecto_id),
                 )
         except sqlite3.IntegrityError as e:
             if "FOREIGN KEY" in str(e).upper():
@@ -262,15 +382,15 @@ class Almacen:
                 ).fetchone()
             )
 
-    def subida_de(self, usuario_id: int, subida_id: int) -> Subida | None:
-        """La subida solo si es de ``usuario_id`` (None si no existe o es de otra cuenta)."""
+    def subida_de(self, usuario_id: int, subida_id: int, proyecto_id: int | None = None) -> Subida | None:
+        """La subida solo si es de ``usuario_id`` (y, con ``proyecto_id``, de ese proyecto)."""
+        consulta = f"SELECT {_COLUMNAS_SUBIDA} FROM subidas WHERE id = ? AND usuario_id = ?"
+        parametros: tuple = (subida_id, usuario_id)
+        if proyecto_id is not None:
+            consulta += " AND proyecto_id = ?"
+            parametros += (proyecto_id,)
         with closing(self._conexion()) as con:
-            return _subida(
-                con.execute(
-                    f"SELECT {_COLUMNAS_SUBIDA} FROM subidas WHERE id = ? AND usuario_id = ?",
-                    (subida_id, usuario_id),
-                ).fetchone()
-            )
+            return _subida(con.execute(consulta, parametros).fetchone())
 
     def propietarios(self) -> dict[str, int]:
         """interview_id -> usuario_id de todas las subidas registradas."""
@@ -282,19 +402,27 @@ class Almacen:
             return {i for (i,) in con.execute(
                 "SELECT interview_id FROM subidas WHERE usuario_id = ?", (usuario_id,))}
 
-    def subidas_de(self, usuario_id: int) -> list[Subida]:
+    def interview_ids_de_proyecto(self, proyecto_id: int) -> set[str]:
         with closing(self._conexion()) as con:
-            filas = con.execute(
-                f"SELECT {_COLUMNAS_SUBIDA} FROM subidas WHERE usuario_id = ? ORDER BY id DESC",
-                (usuario_id,),
-            ).fetchall()
+            return {i for (i,) in con.execute(
+                "SELECT interview_id FROM subidas WHERE proyecto_id = ?", (proyecto_id,))}
+
+    def subidas_de(self, usuario_id: int, proyecto_id: int | None = None) -> list[Subida]:
+        """Las subidas de la cuenta; con ``proyecto_id``, solo las de ese proyecto."""
+        consulta = f"SELECT {_COLUMNAS_SUBIDA} FROM subidas WHERE usuario_id = ?"
+        parametros: tuple = (usuario_id,)
+        if proyecto_id is not None:
+            consulta += " AND proyecto_id = ?"
+            parametros += (proyecto_id,)
+        with closing(self._conexion()) as con:
+            filas = con.execute(consulta + " ORDER BY id DESC", parametros).fetchall()
         return [Subida(*f) for f in filas]
 
     def pendientes(self) -> list[Subida]:
         with closing(self._conexion()) as con:
             filas = con.execute(
                 f"SELECT {_COLUMNAS_SUBIDA} FROM subidas "
-                "WHERE estado NOT IN ('categorizado', 'error') ORDER BY id ASC"
+                "WHERE estado NOT IN ('categorizado', 'error') AND proyecto_id IS NOT NULL ORDER BY id ASC"
             ).fetchall()
         return [Subida(*f) for f in filas]
 
@@ -415,13 +543,13 @@ class Almacen:
         with closing(self._conexion()) as con:
             return {i for (i,) in con.execute("SELECT id FROM vectores WHERE subida_id = ?", (subida_id,))}
 
-    def vectores(self, usuario_id: int | None = None) -> list[tuple[str, str, bytes]]:
-        """(id, tipo, vector), ordenados por subida e id: los de una cuenta o, sin ella, todos."""
+    def vectores(self, proyecto_id: int | None = None) -> list[tuple[str, str, bytes]]:
+        """(id, tipo, vector), ordenados por subida e id: los de un proyecto o, sin él, todos."""
         consulta = "SELECT v.id, v.tipo, v.vector FROM vectores v JOIN subidas s ON s.id = v.subida_id"
         parametros: tuple = ()
-        if usuario_id is not None:
-            consulta += " WHERE s.usuario_id = ?"
-            parametros = (usuario_id,)
+        if proyecto_id is not None:
+            consulta += " WHERE s.proyecto_id = ?"
+            parametros = (proyecto_id,)
         with closing(self._conexion()) as con:
             return [(i, t, bytes(v)) for i, t, v in con.execute(
                 consulta + " ORDER BY v.subida_id, v.id", parametros).fetchall()]
@@ -429,3 +557,126 @@ class Almacen:
     def usuarios_con_subidas(self) -> list[int]:
         with closing(self._conexion()) as con:
             return [u for (u,) in con.execute("SELECT DISTINCT usuario_id FROM subidas ORDER BY usuario_id")]
+
+    def proyectos_con_subidas(self) -> list[int]:
+        with closing(self._conexion()) as con:
+            return [p for (p,) in con.execute(
+                "SELECT DISTINCT proyecto_id FROM subidas WHERE proyecto_id IS NOT NULL ORDER BY proyecto_id")]
+
+    def sin_proyecto(self) -> list[Subida]:
+        with closing(self._conexion()) as con:
+            filas = con.execute(f"SELECT {_COLUMNAS_SUBIDA} FROM subidas WHERE proyecto_id IS NULL "
+                                "ORDER BY id").fetchall()
+        return [Subida(*f) for f in filas]
+
+    def asignar_proyecto_inicial(self, subida_id: int) -> int | None:
+        """Pone una subida sin proyecto en el proyecto inicial de su cuenta. -> proyecto o None."""
+        subida = self.subida(subida_id)
+        if subida is None or subida.proyecto_id is not None or self.usuario(subida.usuario_id) is None:
+            return None
+        proyecto = self.proyecto_inicial(subida.usuario_id)
+        with closing(self._conexion()) as con, con:
+            con.execute("UPDATE subidas SET proyecto_id = ? WHERE id = ? AND proyecto_id IS NULL",
+                        (proyecto.id, subida_id))
+        return proyecto.id
+
+    # --- Mover y copiar entre proyectos ------------------------------------------------
+
+    def mover_subidas(self, usuario_id: int, subida_ids: list[int], destino: int) -> list[Subida]:
+        """Pasa las subidas al proyecto ``destino``, todas o ninguna, en una transacción.
+
+        Exige que las subidas y el destino sean de la cuenta y que ninguna tenga trabajo de la
+        cola en marcha (``ESTADOS_QUIETOS``). Devuelve las subidas tal y como estaban antes.
+        Los datos derivados cuelgan de ``subida_id``: se mueven con la fila sin tocarlos.
+        """
+        ids = sorted(set(subida_ids))
+        if not ids:
+            raise ValueError("Elige al menos una entrevista")
+        with closing(self._conexion()) as con, con:
+            con.execute("BEGIN IMMEDIATE")
+            if con.execute("SELECT 1 FROM proyectos WHERE id = ? AND usuario_id = ?",
+                           (destino, usuario_id)).fetchone() is None:
+                raise LookupError("No existe el proyecto de destino")
+            marcas = ",".join("?" * len(ids))
+            filas = [Subida(*f) for f in con.execute(
+                f"SELECT {_COLUMNAS_SUBIDA} FROM subidas WHERE usuario_id = ? AND id IN ({marcas})",
+                (usuario_id, *ids)).fetchall()]
+            if len(filas) != len(ids) or any(s.proyecto_id is None for s in filas):
+                raise LookupError("No existe esa subida")
+            if any(s.estado not in ESTADOS_QUIETOS for s in filas):
+                raise ValueError("Hay entrevistas en proceso: espera a que terminen")
+            con.execute(
+                f"UPDATE subidas SET proyecto_id = ?, actualizado = ? WHERE usuario_id = ? AND id IN ({marcas})",
+                (destino, _ahora(), usuario_id, *ids))
+        return filas
+
+    def copiar_subida(self, origen: Subida, destino: int, interview_id: str, video: str,
+                      traducir) -> Subida:
+        """Fila nueva en ``destino`` con copias propias de la transcripción, frases, capítulos,
+        historias y vectores de ``origen`` (ids traducidos con ``traducir``). Una transacción."""
+        ahora = _ahora()
+        try:
+            with closing(self._conexion()) as con, con:
+                con.execute("BEGIN IMMEDIATE")
+                actual = _subida(con.execute(f"SELECT {_COLUMNAS_SUBIDA} FROM subidas WHERE id = ?",
+                                             (origen.id,)).fetchone())
+                if actual is None or actual.usuario_id != origen.usuario_id:
+                    raise LookupError("No existe esa subida")
+                if actual.estado not in ESTADOS_QUIETOS:
+                    raise ValueError("Hay entrevistas en proceso: espera a que terminen")
+                if con.execute("SELECT 1 FROM proyectos WHERE id = ? AND usuario_id = ?",
+                               (destino, origen.usuario_id)).fetchone() is None:
+                    raise LookupError("No existe el proyecto de destino")
+                nuevo_id = con.execute(
+                    "INSERT INTO subidas (usuario_id, interview_id, persona, idioma, video, estado, error, "
+                    "creado, actualizado, proyecto_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (actual.usuario_id, interview_id, actual.persona, actual.idioma, video, actual.estado,
+                     actual.error, ahora, ahora, destino)).lastrowid
+                con.execute(
+                    "INSERT INTO transcripciones (subida_id, idioma, duracion, texto, scribe, creado) "
+                    "SELECT ?, idioma, duracion, texto, scribe, creado FROM transcripciones WHERE subida_id = ?",
+                    (nuevo_id, actual.id))
+                con.execute("INSERT INTO frases (subida_id, n, inicio, fin, texto) "
+                            "SELECT ?, n, inicio, fin, texto FROM frases WHERE subida_id = ?",
+                            (nuevo_id, actual.id))
+                for f in con.execute("SELECT id, titulo, resumen, inicio, fin, texto, datos FROM capitulos "
+                                     "WHERE subida_id = ?", (actual.id,)).fetchall():
+                    con.execute("INSERT INTO capitulos (id, subida_id, titulo, resumen, inicio, fin, texto, datos) "
+                                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                                (traducir(f[0]), nuevo_id, *f[1:6], _traducir_json(f[6], traducir)))
+                for f in con.execute("SELECT id, titulo, resumen, datos FROM historias WHERE subida_id = ?",
+                                     (actual.id,)).fetchall():
+                    con.execute("INSERT INTO historias (id, subida_id, titulo, resumen, datos) VALUES (?, ?, ?, ?, ?)",
+                                (traducir(f[0]), nuevo_id, f[1], f[2], _traducir_json(f[3], traducir)))
+                for f in con.execute("SELECT id, tipo, modelo, vector FROM vectores WHERE subida_id = ?",
+                                     (actual.id,)).fetchall():
+                    con.execute("INSERT INTO vectores (id, subida_id, tipo, modelo, vector) VALUES (?, ?, ?, ?, ?)",
+                                (traducir(f[0]), nuevo_id, *f[1:]))
+        except sqlite3.IntegrityError as e:
+            raise ValueError(f"Ya existe una entrevista con el identificador {interview_id}") from e
+        return self.subida(nuevo_id)
+
+
+def reescribir_ids(valor, traducir):
+    """Aplica ``traducir`` a todas las cadenas (y claves) de un JSON."""
+    if isinstance(valor, str):
+        return traducir(valor)
+    if isinstance(valor, list):
+        return [reescribir_ids(v, traducir) for v in valor]
+    if isinstance(valor, dict):
+        return {traducir(k): reescribir_ids(v, traducir) for k, v in valor.items()}
+    return valor
+
+
+def _traducir_json(texto: str, traducir) -> str:
+    return json.dumps(reescribir_ids(json.loads(texto), traducir), ensure_ascii=False)
+
+
+def traductor_ids(viejo: str, nuevo: str):
+    """Cambia ``viejo``, ``viejo_segNN``, ``viejo_histNN`` y ``viejo.json``; nada más."""
+    patron = re.compile(rf"{re.escape(viejo)}(_seg\d+|_hist\d+|\.json)?")
+
+    def traducir(s: str) -> str:
+        m = patron.fullmatch(s)
+        return nuevo + (m.group(1) or "") if m else s
+    return traducir

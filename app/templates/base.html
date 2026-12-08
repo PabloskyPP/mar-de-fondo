@@ -34,6 +34,19 @@
       <a href="/resultados" {% if seccion == 'resultados' %}aria-current="page"{% endif %} data-i18n="nav.demo">Búsqueda de demostración</a>
       <a href="/panel" {% if seccion == 'panel' %}aria-current="page"{% endif %} data-i18n="nav.panel">Panel</a>
     </nav>
+    {% if proyectos %}
+    <form class="selector-proyecto" method="post" action="/panel/proyecto">
+      <label for="proyecto-activo">Proyecto</label>
+      <select id="proyecto-activo" name="proyecto" onchange="this.form.submit()">
+        {% for p in proyectos %}
+        <option value="{{ p.id }}" {% if proyecto_actual and proyecto_actual.id == p.id %}selected{% endif %}>{{ p.nombre }}</option>
+        {% endfor %}
+        <option value="demo" {% if not proyecto_actual %}selected{% endif %}>Demo (pública)</option>
+      </select>
+      <input type="hidden" name="volver" value="{{ request.url.path }}">
+      <noscript><button class="boton-secundario" type="submit">Cambiar</button></noscript>
+    </form>
+    {% endif %}
   </header>
 
   <main id="contenido" class="contenido">

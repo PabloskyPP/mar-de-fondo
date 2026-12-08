@@ -115,13 +115,13 @@ def barrer_huerfanos(ajustes: Ajustes, almacen, edad: float = EDAD_HUERFANOS) ->
 
 
 def iniciar(ajustes: Ajustes, usuario_id: int, persona: str, idioma: str,
-            interview_id: str, ext: str, tamano: int) -> str:
+            interview_id: str, ext: str, tamano: int, proyecto_id: int | None = None) -> str:
     limpiar_caducadas(ajustes)
     token = secrets.token_urlsafe(24)
     carpeta = _raiz(ajustes) / token
     carpeta.mkdir(parents=True)
     (carpeta / "video.parcial").touch()
-    meta = {"usuario_id": usuario_id, "persona": persona, "idioma": idioma,
+    meta = {"usuario_id": usuario_id, "proyecto_id": proyecto_id, "persona": persona, "idioma": idioma,
             "interview_id": interview_id, "ext": ext, "tamano": tamano,
             "trozo": ajustes.trozo_bytes, "recibidos": 0, "creado": time.time()}
     with _cerrojo:

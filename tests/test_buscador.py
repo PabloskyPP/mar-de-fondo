@@ -347,29 +347,28 @@ def _subida_con_indice(tmp_path, vectores_dict=None):
     vec = {t: codificador_para({})(t) for t in v_tema}
     a.guardar_vectores(s.id, [(tema["id"], "tema", vec[v_tema[0]].tobytes()),
                               (historia["id"], "historia", vec[v_tema[1]].tobytes())], "m")
-    vz.reconstruir_indice(aj, a, u.id)
+    vz.reconstruir_indice(aj, a, s.proyecto_id)
     return aj, v_tema
 
 
-def test_la_consulta_encuentra_el_tema_subido_mezclado_con_la_demo(tmp_path, vectores):
+def test_la_consulta_de_un_proyecto_solo_busca_en_ese_proyecto(tmp_path, vectores):
     aj, (texto_tema, _) = _subida_con_indice(tmp_path)
     b = bq.Buscador(aj, bq.Corpus.cargar(aj), codificador_para(vectores))
-    r = b.buscar(texto_tema, usuario_id=1)
+    r = b.buscar(texto_tema, proyecto_id=1)
     ids = [c["id"] for c in r["candidatos"]["tema"]]
     assert ids[0] == "Nuria_Nueva_seg01"                         # puntuación 1.0 la pone la primera
     assert r["candidatos"]["tema"][0]["rank_en_su_indice"] == 1
-    assert len(ids) == 15 and set(ids[1:]) <= set(vectores) and len(set(ids[1:])) == 14   # el resto, de la demo
-    puntuaciones = [c["score_coseno"] for c in r["candidatos"]["tema"]]
-    assert puntuaciones == sorted(puntuaciones, reverse=True)
-    assert [c["rank_en_su_indice"] for c in r["candidatos"]["tema"]] == list(range(1, 16))
-    assert "Nuria_Nueva_seg01__clip01" in [c["clip_id"] for c in r["playlist"]]
+    assert ids == ["Nuria_Nueva_seg01"]                         # nada de la demo
+    assert not set(c["id"] for c in r["candidatos"]["historia"]) & set(vectores)
+    assert r["playlist"] and all(c["clip_id"].startswith("Nuria_Nueva_") for c in r["playlist"])
     clip = b.corpus.clip("Nuria_Nueva_seg01__clip01")
     assert clip["start"] == 10.0 and clip["end"] == 40.0 and clip["interview_id"] == "Nuria_Nueva"
     assert b.corpus.clip("Nuria_Nueva_hist01__clip01")["transcript_text"] == "Vivíamos junto al faro."
-    # Sin cuenta (visitante) u otra cuenta: solo la demo, aunque la consulta sea idéntica.
+    # La demo (None) u otro proyecto: nada de este, aunque la consulta sea idéntica.
     for otro in (None, 2):
-        r = b.buscar(texto_tema, usuario_id=otro)
+        r = b.buscar(texto_tema, proyecto_id=otro)
         assert not any(c["id"].startswith("Nuria") for t in ("tema", "historia") for c in r["candidatos"][t])
+    assert b.buscar(texto_tema, proyecto_id=2)["candidatos"]["tema"] == []
 
 
 def test_sin_indice_de_subidas_solo_busca_en_la_demo(tmp_path, vectores):
@@ -380,32 +379,33 @@ def test_sin_indice_de_subidas_solo_busca_en_la_demo(tmp_path, vectores):
     assert not any(c["id"].startswith("Nuria") for c in r["candidatos"]["tema"])
 
 
-def test_mapa_de_subidas_con_id_desconocido_se_ignora_y_la_demo_sigue(tmp_path, vectores, caplog):
+def test_mapa_de_subidas_con_id_desconocido_se_ignora_sin_caer_en_la_demo(tmp_path, vectores, caplog):
     import logging
     from app.jsonatomico import escribir_json
     aj, (texto_tema, _) = _subida_con_indice(tmp_path)
-    mapa = aj.subidas_ruta / "indice" / "u1" / "temas_mapa.json"
+    mapa = aj.subidas_ruta / "indice" / "p1" / "temas_mapa.json"
     escribir_json(mapa, [{"faiss_row": 0, "id": "Desconocido_seg99"}])
     b = bq.Buscador(aj, bq.Corpus.cargar(aj), codificador_para(vectores))
     with caplog.at_level(logging.WARNING, logger="mardefondo.busqueda"):
-        r = b.buscar("como:Carmen_Vileda_Rey_hist02", usuario_id=1)
-    assert r["seleccion"][0]["id"] == "Carmen_Vileda_Rey_hist02"
-    assert not any(c["id"].startswith("Nuria") for c in r["candidatos"]["historia"])
+        r = b.buscar("como:Carmen_Vileda_Rey_hist02", proyecto_id=1)
+    assert r["candidatos"]["tema"] == [] and r["candidatos"]["historia"] == []
+    assert b.buscar("como:Carmen_Vileda_Rey_hist02")["seleccion"][0]["id"] == "Carmen_Vileda_Rey_hist02"
     assert "Se ignora el índice de las entrevistas subidas" in caplog.text
     assert "Desconocido_seg99" in caplog.text
 
 
-def test_indice_de_subidas_con_cero_filas_busca_solo_en_la_demo(tmp_path, vectores):
+def test_indice_de_proyecto_con_cero_filas_no_da_nada(tmp_path, vectores):
     from app import vectores as vz
     from app.subidas import Almacen
     aj = _ajustes(subidas_dir=tmp_path / "subidas", secreto="s")
     a = Almacen(aj.subidas_ruta / "subidas.db", "s")
     u = a.crear_usuario("n@x.org", "contrasena-larga")
-    vz.reconstruir_indice(aj, a, u.id)   # ficheros presentes, ntotal 0
-    assert (aj.subidas_ruta / "indice" / "u1" / "temas.faiss").is_file()
+    p = a.proyecto_inicial(u.id)
+    vz.reconstruir_indice(aj, a, p.id)   # ficheros presentes, ntotal 0
+    assert (aj.subidas_ruta / "indice" / f"p{p.id}" / "temas.faiss").is_file()
     b = bq.Buscador(aj, bq.Corpus.cargar(aj), codificador_para(vectores))
-    r = b.buscar("como:Carmen_Vileda_Rey_hist02", usuario_id=u.id)
-    assert r["seleccion"][0]["id"] == "Carmen_Vileda_Rey_hist02" and len(r["candidatos"]["tema"]) == 15
+    r = b.buscar("como:Carmen_Vileda_Rey_hist02", proyecto_id=p.id)
+    assert r["candidatos"]["tema"] == [] and r["seleccion"] == []
 
 
 def test_vectorizar_no_retiene_el_cerrojo(tmp_path, vectores):
@@ -444,20 +444,20 @@ def test_recarga_el_indice_de_subidas_y_vacia_la_cache(tmp_path, vectores):
     aj = _ajustes(subidas_dir=tmp_path / "subidas")
     b = bq.Buscador(aj, bq.Corpus.cargar(aj), codificador_para(vectores))
     aj2, (texto_tema, _) = _subida_con_indice(tmp_path / "otra")   # otra carpeta: aún no es la de b
-    antes = b.buscar(texto_tema, usuario_id=1)
+    antes = b.buscar(texto_tema, proyecto_id=1)
     assert not any(c["id"].startswith("Nuria") for c in antes["candidatos"]["tema"])
     shutil.copytree(aj2.subidas_ruta, aj.subidas_ruta, dirs_exist_ok=True)
     b.recargar_subidas()                                     # el aviso de la cola
     assert len(b._cache) == 0
-    assert b.buscar(texto_tema, usuario_id=1)["candidatos"]["tema"][0]["id"] == "Nuria_Nueva_seg01"
+    assert b.buscar(texto_tema, proyecto_id=1)["candidatos"]["tema"][0]["id"] == "Nuria_Nueva_seg01"
 
 
 def test_recarga_sola_si_cambian_los_ficheros(tmp_path, vectores):
     aj = _ajustes(subidas_dir=tmp_path / "subidas")
     b = bq.Buscador(aj, bq.Corpus.cargar(aj), codificador_para(vectores))
-    b.buscar("hola", usuario_id=1)
+    b.buscar("hola", proyecto_id=1)
     _, (texto_tema, _) = _subida_con_indice(tmp_path)         # sin avisar
-    assert b.buscar(texto_tema, usuario_id=1)["candidatos"]["tema"][0]["id"] == "Nuria_Nueva_seg01"
+    assert b.buscar(texto_tema, proyecto_id=1)["candidatos"]["tema"][0]["id"] == "Nuria_Nueva_seg01"
 
 
 def test_con_embeddings_openrouter_no_hace_falta_sentence_transformers(tmp_path, monkeypatch):

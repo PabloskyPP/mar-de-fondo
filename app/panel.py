@@ -16,8 +16,8 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from .config import Ajustes
 from .proceso.audio import es_video
 from . import trozos
-from . import borrado
-from .subidas import Subida, Usuario, interview_id_interno
+from . import borrado, proyectos
+from .subidas import Proyecto, Subida, Usuario, interview_id_interno
 
 log = logging.getLogger("mardefondo.panel")
 
@@ -32,6 +32,7 @@ TEXTO_ESTADO = {
     "audio": "Extrayendo el audio y transcribiendo",
     "transcrito": "Creando los capítulos y el índice de búsqueda",
     "categorizado": "Listo",
+    "indexar": "Rehaciendo el índice de búsqueda",
     "error": "Error",
 }
 
@@ -58,7 +59,7 @@ def _copiar(origen, destino: Path, limite: int) -> bool:
 
 def _json_subida(s: Subida) -> dict:
     return {
-        "id": s.id, "interview_id": s.interview_id, "persona": s.persona,
+        "id": s.id, "interview_id": s.interview_id, "persona": s.persona, "proyecto_id": s.proyecto_id,
         "estado": s.estado, "estado_texto": TEXTO_ESTADO.get(s.estado, s.estado),
         "error": s.error, "puede_reintentar": s.estado == "error", "puede_borrar": True,
         "actualizado": s.actualizado,
@@ -80,11 +81,25 @@ def crear_router(ajustes: Ajustes) -> APIRouter:
     def a_entrar():
         return RedirectResponse("/panel/entrar", status_code=303)
 
+    def proyecto_activo(request: Request, u: Usuario) -> Proyecto:
+        return proyectos.proyecto_de_sesion(request.session, request.app.state.almacen, u.id)
+
+    def proyecto_pedido(request: Request, u: Usuario, valor) -> Proyecto | None:
+        """El proyecto que manda el formulario, si es de la cuenta (nunca se fía del id)."""
+        try:
+            pid = int(str(valor))
+        except (TypeError, ValueError):
+            return None
+        return request.app.state.almacen.proyecto_de(u.id, pid)
+
     def pagina_panel(request: Request, u: Usuario, error: str | None = None, status: int = 200,
                      persona: str = "", idioma: str = "gl"):
         almacen = request.app.state.almacen
+        actual = proyecto_activo(request, u)
         return pagina(request, "panel.html", {
-            "usuario": u, "subidas": almacen.subidas_de(u.id), "mascaras": almacen.mascaras(u.id),
+            "usuario": u, "subidas": almacen.subidas_de(u.id, actual.id), "mascaras": almacen.mascaras(u.id),
+            "proyectos": almacen.proyectos_de(u.id), "proyecto_actual": actual,
+            "viendo_demo": proyectos.ve_demo(request.session),
             "textos_estado": TEXTO_ESTADO, "error": error, "persona": persona, "idioma": idioma,
         }, status)
 
@@ -94,15 +109,17 @@ def crear_router(ajustes: Ajustes) -> APIRouter:
             "usuario": u, "subidas": [], "mascaras": almacen.mascaras(u.id), "aviso": aviso,
         })
 
-    def validar_datos(request: Request, u: Usuario, persona: str, idioma: str,
+    def validar_datos(request: Request, u: Usuario, proyecto: Proyecto | None, persona: str, idioma: str,
                       nombre_video: str | None) -> tuple[str | None, str, str]:
         """Comprobaciones comunes de las dos subidas. -> (error, interview_id, extensión)."""
         if not u.tiene_claves:
             return "Guarda antes tus claves de ElevenLabs y OpenRouter", "", ""
+        if proyecto is None:
+            return "No existe ese proyecto", "", ""
         if len(persona) > MAX_PERSONA:
             return "El nombre es demasiado largo", "", ""
-        # El nombre es solo lo visible: el identificador interno lleva la cuenta delante.
-        interview_id = interview_id_interno(u.id, persona)
+        # El nombre es solo lo visible: el identificador interno lleva el proyecto delante.
+        interview_id = interview_id_interno(proyecto.id, persona)
         if not interview_id:
             return "Escribe el nombre de la persona entrevistada", "", ""
         # Los ficheros se buscan sin distinguir mayúsculas: se compara igual aquí.
@@ -119,8 +136,8 @@ def crear_router(ajustes: Ajustes) -> APIRouter:
             return "Solo se admiten vídeos MP4, MOV o MKV", "", ""
         return None, interview_id, extension
 
-    async def terminar_desde_parcial(request: Request, u: Usuario, parcial: Path, interview_id: str,
-                                     persona: str, idioma: str, extension: str) -> tuple[Subida | None, str | None]:
+    async def terminar_desde_parcial(request: Request, u: Usuario, proyecto_id: int, parcial: Path,
+                                     interview_id: str, persona: str, idioma: str, extension: str) -> tuple[Subida | None, str | None]:
         """Comprueba el vídeo, lo coloca en su sitio, lo registra y avisa a la cola.
         -> (subida, None) si todo va bien; (None, texto del error) si no (no queda nada a medias).
         El ``.parcial`` lo borra quien llama."""
@@ -132,12 +149,15 @@ def crear_router(ajustes: Ajustes) -> APIRouter:
         except FileExistsError:
             return None, "Ya existe una entrevista con ese nombre"
         try:
-            subida = request.app.state.almacen.crear_subida(u.id, interview_id, persona, idioma, destino.name)
+            subida = request.app.state.almacen.crear_subida(u.id, interview_id, persona, idioma, destino.name,
+                                                            proyecto_id)
         except Exception as exc:
             destino.unlink(missing_ok=True)
             if not isinstance(exc, ValueError):
                 log.exception("No se pudo registrar la subida")
                 return None, "No se ha podido registrar la subida"
+            if "proyecto" in str(exc):
+                return None, "El proyecto ya no existe"
             return None, "Ya existe una entrevista con ese nombre"
         cola = getattr(request.app.state, "cola", None)
         if cola is not None:
@@ -167,6 +187,7 @@ def crear_router(ajustes: Ajustes) -> APIRouter:
                           {"error": "Email o contraseña incorrectos", "email": email})
         request.session.clear()
         request.session["usuario_id"] = u.id
+        request.session[proyectos.SESION_PROYECTO] = request.app.state.almacen.proyecto_inicial(u.id).id
         return RedirectResponse("/panel", status_code=303)
 
     @router.post("/salir")
@@ -211,7 +232,12 @@ def crear_router(ajustes: Ajustes) -> APIRouter:
         u = usuario_de(request)
         if not u:
             return a_entrar()
-        return JSONResponse([_json_subida(s) for s in request.app.state.almacen.subidas_de(u.id)],
+        # Siempre de un proyecto: el que pide el navegador (si es de la cuenta) o el activo.
+        pedido = request.query_params.get("proyecto")
+        proyecto = proyecto_pedido(request, u, pedido) if pedido is not None else proyecto_activo(request, u)
+        if proyecto is None:
+            return JSONResponse({"detail": "No existe ese proyecto"}, status_code=404)
+        return JSONResponse([_json_subida(s) for s in request.app.state.almacen.subidas_de(u.id, proyecto.id)],
                             headers={"Cache-Control": "no-store"})
 
     @router.post("/subir")
@@ -242,9 +268,11 @@ def crear_router(ajustes: Ajustes) -> APIRouter:
         persona = str(form.get("persona", "")).strip()
         idioma = str(form.get("idioma", "gl"))
         archivo = form.get("video")
+        proyecto = (proyecto_pedido(request, u, form.get("proyecto_id")) if "proyecto_id" in form
+                    else proyecto_activo(request, u))
 
         error, interview_id, extension = validar_datos(
-            request, u, persona, idioma, getattr(archivo, "filename", None))
+            request, u, proyecto, persona, idioma, getattr(archivo, "filename", None))
         if error:
             return rechazo(error)
 
@@ -265,7 +293,7 @@ def crear_router(ajustes: Ajustes) -> APIRouter:
             if not cabe:
                 return rechazo(f"El vídeo pasa de {tamano_legible(ajustes.max_subida_bytes)}")
             _, error = await terminar_desde_parcial(
-                request, u, parcial, interview_id, persona, idioma, extension)
+                request, u, proyecto.id, parcial, interview_id, persona, idioma, extension)
             if error:
                 return rechazo(error)
         finally:
@@ -290,11 +318,13 @@ def crear_router(ajustes: Ajustes) -> APIRouter:
             idioma = str(cuerpo.get("idioma", "gl"))
             nombre = str(cuerpo.get("nombre", ""))
             tamano = cuerpo.get("tamano")
+            proyecto = (proyecto_pedido(request, u, cuerpo.get("proyecto_id")) if "proyecto_id" in cuerpo
+                        else proyecto_activo(request, u))
             if not isinstance(tamano, int) or isinstance(tamano, bool):
                 raise ValueError
         except (ValueError, AttributeError):
             return fallo("Elige un vídeo")
-        error, interview_id, extension = validar_datos(request, u, persona, idioma, nombre)
+        error, interview_id, extension = validar_datos(request, u, proyecto, persona, idioma, nombre)
         if error:
             return fallo(error)
         if tamano <= 0:
@@ -311,7 +341,7 @@ def crear_router(ajustes: Ajustes) -> APIRouter:
         if (carpeta / f"{interview_id}{extension}").exists():
             return fallo("Ya existe una entrevista con ese nombre")
         token = await run_in_threadpool(
-            trozos.iniciar, ajustes, u.id, persona, idioma, interview_id, extension, tamano)
+            trozos.iniciar, ajustes, u.id, persona, idioma, interview_id, extension, tamano, proyecto.id)
         return JSONResponse({"token": token, "trozo_bytes": ajustes.trozo_bytes})
 
     @router.put("/subidas/{token}/trozos/{n}")
@@ -369,9 +399,14 @@ def crear_router(ajustes: Ajustes) -> APIRouter:
             return fallo(str(e))
         except KeyError:
             return fallo("No existe esa subida", 404)
+        # El proyecto se vuelve a comprobar: pudo borrarse mientras llegaban los trozos.
+        proyecto = proyecto_pedido(request, u, meta.get("proyecto_id"))
+        if proyecto is None:
+            parcial.unlink(missing_ok=True)
+            return fallo("El proyecto ya no existe")
         try:
             subida, error = await terminar_desde_parcial(
-                request, u, parcial, meta["interview_id"], meta["persona"], meta["idioma"], meta["ext"])
+                request, u, proyecto.id, parcial, meta["interview_id"], meta["persona"], meta["idioma"], meta["ext"])
         finally:
             # El token ya no existe (terminar lo cerró): si algo falla, hay que empezar de nuevo.
             parcial.unlink(missing_ok=True)
@@ -426,6 +461,107 @@ def crear_router(ajustes: Ajustes) -> APIRouter:
         refrescar = getattr(request.app.state, "refrescar", None)
         if refrescar is not None:
             await run_in_threadpool(refrescar)
+        return RedirectResponse("/panel", status_code=303)
+
+    # --- Proyectos -------------------------------------------------------
+
+    def volver_a(form, defecto: str = "/panel") -> str:
+        destino = str(form.get("volver", "") or "")
+        # Solo rutas propias: nada de «//otro.sitio» ni URLs absolutas.
+        if destino.startswith("/") and not destino.startswith("//") and "\\" not in destino:
+            return destino
+        return defecto
+
+    @router.post("/proyecto")
+    async def elegir_proyecto(request: Request):
+        """Cambia el proyecto activo (o pasa a ver la demo con ``proyecto=demo``)."""
+        if not ajustes.secreto:
+            return apagado()
+        u = usuario_de(request)
+        if not u:
+            return a_entrar()
+        form = await request.form()
+        valor = str(form.get("proyecto", ""))
+        if valor == "demo":
+            proyectos.elegir(request.session, None)
+        else:
+            proyecto = proyecto_pedido(request, u, valor)
+            if proyecto is None:
+                raise HTTPException(404, "No existe ese proyecto")
+            proyectos.elegir(request.session, proyecto)
+        return RedirectResponse(volver_a(form), status_code=303)
+
+    @router.post("/proyectos")
+    async def crear_proyecto(request: Request):
+        if not ajustes.secreto:
+            return apagado()
+        u = usuario_de(request)
+        if not u:
+            return a_entrar()
+        form = await request.form()
+        try:
+            proyecto = await run_in_threadpool(
+                request.app.state.almacen.crear_proyecto, u.id, str(form.get("nombre", "")))
+        except ValueError as exc:
+            return pagina_panel(request, u, str(exc), 400)
+        proyectos.elegir(request.session, proyecto)
+        return RedirectResponse("/panel", status_code=303)
+
+    @router.post("/proyectos/{proyecto_id}/borrar")
+    async def borrar_proyecto(request: Request, proyecto_id: int):
+        if not ajustes.secreto:
+            return apagado()
+        u = usuario_de(request)
+        if not u:
+            return a_entrar()
+        almacen = request.app.state.almacen
+        if almacen.proyecto_de(u.id, proyecto_id) is None:
+            raise HTTPException(404, "No existe ese proyecto")
+        if len(almacen.proyectos_de(u.id)) <= 1:
+            return pagina_panel(request, u, "No se puede borrar el único proyecto", 400)
+        if not await run_in_threadpool(almacen.borrar_proyecto, u.id, proyecto_id):
+            return pagina_panel(request, u, "Solo se pueden borrar proyectos vacíos", 400)
+        shutil.rmtree(ajustes.indice_subidas_ruta / f"p{int(proyecto_id)}", ignore_errors=True)
+        if request.session.get(proyectos.SESION_PROYECTO) == proyecto_id:
+            request.session.pop(proyectos.SESION_PROYECTO, None)
+        return RedirectResponse("/panel", status_code=303)
+
+    @router.post("/mover")
+    async def mover_o_copiar(request: Request):
+        """Mueve o copia las entrevistas marcadas a otro proyecto de la cuenta."""
+        if not ajustes.secreto:
+            return apagado()
+        u = usuario_de(request)
+        if not u:
+            return a_entrar()
+        form = await request.form()
+        accion = str(form.get("accion", ""))
+        if accion not in ("mover", "copiar"):
+            return pagina_panel(request, u, "Elige mover o copiar", 400)
+        try:
+            ids = [int(str(v)) for v in form.getlist("subida")]
+            destino = int(str(form.get("destino", "")))
+        except ValueError:
+            return pagina_panel(request, u, "Elige las entrevistas y el proyecto de destino", 400)
+        if not ids:
+            return pagina_panel(request, u, "Elige al menos una entrevista", 400)
+        almacen = request.app.state.almacen
+        hacer = proyectos.mover if accion == "mover" else proyectos.copiar
+        try:
+            hechas = await run_in_threadpool(hacer, ajustes, almacen, u.id, ids, destino)
+        except LookupError:
+            raise HTTPException(404, "No existe esa subida o ese proyecto")
+        except ValueError as exc:
+            return pagina_panel(request, u, str(exc), 400)
+        except Exception:
+            log.exception("No se pudo %s las entrevistas", accion)
+            return pagina_panel(request, u, f"No se ha podido {accion} las entrevistas", 500)
+        refrescar = getattr(request.app.state, "refrescar", None)
+        if refrescar is not None:
+            await run_in_threadpool(refrescar)
+        cola = getattr(request.app.state, "cola", None)
+        if cola is not None and any(s is not None and s.estado == "indexar" for s in hechas):
+            cola.avisar()
         return RedirectResponse("/panel", status_code=303)
 
     return router

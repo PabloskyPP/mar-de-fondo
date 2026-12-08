@@ -80,6 +80,15 @@ class Cola:
         self._terminar()
 
     def _pasos(self, subida: Subida) -> None:
+        if subida.estado == "indexar":
+            # Tras mover o copiar: los datos ya están; solo faltan los índices (el del origen y el
+            # del destino: se rehacen los de todos los proyectos de la cuenta). Sin llamadas externas.
+            for proyecto in self.almacen.proyectos_de(subida.usuario_id):
+                vectores.reconstruir_indice(self.ajustes, self.almacen, proyecto.id)
+            self._avisar_indice()
+            self.almacen.cambiar_estado(subida.id, "categorizado")
+            self._terminar()
+            return
         raiz = self.ajustes.subidas_ruta
         clave_eleven, clave_openrouter = self.almacen.claves(subida.usuario_id)
 
@@ -132,7 +141,17 @@ class Cola:
             self.almacen.guardar_vectores(
                 subida.id, [(i, tipo, matriz[n].tobytes()) for n, (i, tipo) in enumerate(zip(ids, tipos))],
                 self.ajustes.modelo_embeddings)
-        vectores.reconstruir_indice(self.ajustes, self.almacen, subida.usuario_id)
+        self._reconstruir(subida)
+
+    def _reconstruir(self, subida: Subida) -> None:
+        # El proyecto se lee de la base de datos: la subida pudo cambiar de proyecto en la cola.
+        actual = self.almacen.subida(subida.id)
+        if actual is None or actual.proyecto_id is None:
+            return
+        vectores.reconstruir_indice(self.ajustes, self.almacen, actual.proyecto_id)
+        self._avisar_indice()
+
+    def _avisar_indice(self) -> None:
         if self.al_indexar:
             try:
                 self.al_indexar()
