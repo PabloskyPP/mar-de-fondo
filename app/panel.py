@@ -467,9 +467,10 @@ def crear_router(ajustes: Ajustes) -> APIRouter:
 
     def volver_a(form, defecto: str = "/panel") -> str:
         destino = str(form.get("volver", "") or "")
-        # Solo rutas propias: nada de «//otro.sitio» ni URLs absolutas.
-        if destino.startswith("/") and not destino.startswith("//") and "\\" not in destino:
-            return destino
+        # Solo páginas propias conocidas: nunca se redirige a lo que mande el formulario.
+        for ruta in ("/panel/claves", "/panel", "/resultados", "/catalogo", "/"):
+            if destino == ruta:
+                return ruta
         return defecto
 
     @router.post("/proyecto")
