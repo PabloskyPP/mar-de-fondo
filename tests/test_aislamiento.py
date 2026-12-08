@@ -288,3 +288,66 @@ def test_claves_ajenas_y_cuentas_inexistentes(tmp_path):
         assert DEMO_ID in _ids_catalogo(ana)
     finally:
         inst.cerrar()
+
+
+def _a_formato_antiguo(inst, subida, viejo):
+    """Deja una subida como antes del aislamiento: id sin prefijo e índice global compartido."""
+    import shutil
+    from app import migracion
+    t = migracion._traductor(subida.interview_id, viejo)
+    migracion._migrar_ficheros(inst.ajustes, subida.interview_id, viejo, t)
+    migracion._migrar_bd(inst.almacen, subida.id, viejo, t)
+    shutil.rmtree(vz.carpeta_indice(inst.ajustes, subida.usuario_id), ignore_errors=True)
+
+
+@requiere_ffmpeg
+def test_migracion_de_subidas_antiguas(tmp_path, video_corto):
+    from app.migracion import migrar_subidas
+    inst = Instancia(tmp_path)
+    a = inst.subir("ana", video_corto, "Ana Pérez")
+    b = inst.subir("bea", video_corto, "Bea Gil")
+    inst.procesar()
+    vectores_a = sorted(v for _, _, v in inst.almacen.vectores(inst.ids["ana"]))
+    _a_formato_antiguo(inst, a, "Ana_Perez")
+    _a_formato_antiguo(inst, b, "Bea_Gil")
+    raiz = inst.ajustes.subidas_ruta
+    (inst.ajustes.indice_subidas_ruta / "temas.faiss").write_bytes(b"viejo")
+    assert inst.almacen.subida(a.id).interview_id == "Ana_Perez"
+    assert (raiz / "transcripciones" / "Ana_Perez.json").exists()
+    inst.cerrar()
+
+    # Al arrancar se migra: cada subida conserva su dueña y vuelve a verse, buscarse y reproducirse.
+    ajustes = Ajustes(_env_file=None, subidas_dir=tmp_path / "subidas", secreto="s",
+                      min_libre_bytes=0, cola_automatica=False)
+    buscador = bq.Buscador(ajustes, bq.Corpus.cargar(ajustes), vector_de)
+    app = crear_app(ajustes, buscador=buscador, transcriptor=_transcriptor,
+                    segmentador=_segmentador_falso(ajustes), enviar_vectores=Enviar())
+    with TestClient(app):
+        almacen = app.state.almacen
+        assert almacen.subida(a.id).interview_id == a.interview_id
+        assert almacen.subida(b.id).interview_id == b.interview_id
+        assert almacen.subida(a.id).usuario_id == a.usuario_id
+        assert sorted(v for _, _, v in almacen.vectores(a.usuario_id)) == vectores_a
+        assert all(i.startswith(f"{a.interview_id}_") for i, _, _ in almacen.vectores(a.usuario_id))
+        assert almacen.errores_integridad() == []
+        assert not (raiz / "transcripciones" / "Ana_Perez.json").exists()
+        assert (raiz / "transcripciones" / f"{a.interview_id}.json").exists()
+        assert not (ajustes.indice_subidas_ruta / "temas.faiss").exists()
+        assert faiss.read_index(str(vz.carpeta_indice(ajustes, a.usuario_id) / "temas.faiss")).ntotal > 0
+        temas = leer_json(raiz / "temas.json", [])
+        assert {t["interview_id"] for t in temas} == {a.interview_id, b.interview_id}
+        assert all(t["id"].startswith(t["interview_id"] + "_seg") for t in temas)
+
+        ana, bea = TestClient(app), TestClient(app)
+        for c, n in ((ana, "ana"), (bea, "bea")):
+            c.post("/panel/entrar", data={"email": f"{n}@x.org", "contrasena": CONTRASENA})
+        assert a.interview_id in _ids_catalogo(ana) and a.interview_id not in _ids_catalogo(bea)
+        assert ana.get(f"/entrevista/{a.interview_id}").status_code == 200
+        assert ana.get(f"/videos/{a.interview_id}").status_code == 200
+        assert bea.get(f"/videos/{a.interview_id}").status_code == 404
+        q, _ = _texto_de_un_tema(ajustes, a.interview_id)
+        assert a.interview_id in _ids_encontrados(ana, q)
+        assert a.interview_id not in _ids_encontrados(bea, q)
+
+        # Repetirla no cambia nada.
+        assert migrar_subidas(ajustes, almacen) == []

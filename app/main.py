@@ -30,6 +30,7 @@ from .busqueda import DIMENSION, TIPOS, Buscador, Corpus, ErrorBusqueda
 from .catalogo import Catalogo, Entrevista, cargar_catalogo
 from .config import RAIZ, Ajustes, obtener_ajustes
 from . import trozos
+from .migracion import migrar_subidas
 from .panel import crear_router
 from .proceso.categorizar import segmentador_openrouter
 from .proceso.cola import Cola, Segmentador
@@ -314,6 +315,8 @@ def crear_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        # Antes de cargar nada: las subidas de antes del aislamiento pasan a u<cuenta>_<nombre>.
+        await run_in_threadpool(migrar_subidas, ajustes, app.state.almacen)
         busqueda = cargar_busqueda(ajustes)
         catalogo = cargar_catalogo(ajustes, busqueda.cortes)
         app.state.ajustes = ajustes
