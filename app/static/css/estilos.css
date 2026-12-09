@@ -20,8 +20,11 @@
   /* Identidad */
   --naranja: #ff6720;        /* Pantone 165 C */
   --naranja-oscuro: #b8470f;
+  --naranja-fondo: #fff6f1;
   --naranja-claro: #ffa06a;
   --azul-278: #8bb8e8;       /* Pantone 278 C */
+  --azul: #3261a2;
+  --azul-oscuro: #143d76;
   --azul-enlace: #12305a;
   --hueso: #f5f1e6;
   --rojo: #b42318;
@@ -359,12 +362,17 @@ input[type="text"]:focus, input[type="email"]:focus, input[type="password"]:focu
 .marco.con-lateral { display: grid; grid-template-columns: var(--ancho-lateral) 1.75rem minmax(0, 1fr); min-height: 100vh; }
 .marco.con-lateral.lateral-oculta { grid-template-columns: 1.75rem minmax(0, 1fr); }
 .marco-principal { min-width: 0; }
+.con-lateral .marco-principal { background: var(--naranja-fondo); }
+.con-lateral .cabecera { background: var(--azul-278); }
 .cabecera { max-width: none; }
 .btn-lateral {
   position: sticky; top: 0; align-self: start; height: 100vh; width: 100%; padding: 0;
-  font: 700 0.95rem/1 var(--sans); letter-spacing: -0.08em; color: var(--mar); background: var(--superficie);
+  display: flex; flex-direction: column; align-items: center; justify-content: space-evenly;
+  font: 700 0.95rem/1 var(--sans); letter-spacing: -0.08em; color: var(--mar); background: var(--naranja-claro);
   border: 0; border-right: 1px solid var(--linea); cursor: pointer;
 }
+.btn-lateral::before, .btn-lateral::after { content: "<<"; }
+.lateral-oculta .btn-lateral::before, .lateral-oculta .btn-lateral::after { content: ">>"; }
 .btn-lateral:hover { background: var(--activo-fondo); }
 .enlace-acceso { font-weight: 600; }
 .enlace-boton {
@@ -375,7 +383,7 @@ input[type="text"]:focus, input[type="email"]:focus, input[type="password"]:focu
 
 .lateral {
   display: flex; flex-direction: column; gap: var(--espacio-5); padding: var(--espacio-5) var(--espacio-4);
-  background: var(--superficie); border-right: 1px solid var(--linea);
+  background: var(--azul-278); border-right: 1px solid var(--linea);
   position: sticky; top: 0; align-self: start; min-height: 100vh;
 }
 .lateral-cuenta { display: flex; flex-direction: column; align-items: center; gap: var(--espacio-2); text-align: center; }
@@ -392,7 +400,7 @@ input[type="text"]:focus, input[type="email"]:focus, input[type="password"]:focu
 .lateral-nav { display: flex; flex-direction: column; gap: 0.15rem; }
 .lateral-nav a { padding: 0.45rem 0.6rem; text-decoration: none; color: var(--tinta); border-left: 3px solid transparent; }
 .lateral-nav a:hover { background: var(--activo-fondo); color: var(--tinta); }
-.lateral-nav a[aria-current="page"] { border-left-color: var(--naranja-oscuro); font-weight: 600; background: var(--papel); }
+.lateral-nav a[aria-current="page"] { border-left-color: var(--azul-enlace); font-weight: 600; background: var(--papel); }
 .lateral-sesion { display: flex; flex-direction: column; gap: var(--espacio-2); margin-top: auto; }
 .lateral-sesion form { margin: 0; }
 .lateral-sesion .boton-secundario { width: 100%; }
@@ -406,6 +414,7 @@ input[type="text"]:focus, input[type="email"]:focus, input[type="password"]:focu
 @media (max-width: 48rem) {
   .marco.con-lateral, .marco.con-lateral.lateral-oculta { grid-template-columns: minmax(0, 1fr); }
   .btn-lateral { position: static; height: 2rem; border-right: 0; border-bottom: 1px solid var(--linea); }
+  .btn-lateral::before, .btn-lateral::after { display: none; }
   .lateral { position: static; min-height: 0; border-right: 0; border-bottom: 1px solid var(--linea); }
 }
 
@@ -431,7 +440,7 @@ input[type="text"]:focus, input[type="email"]:focus, input[type="password"]:focu
 .separador { border: 0; border-top: 1px solid var(--negro); margin: var(--espacio-4) 0 0; }
 .barra-proyectos {
   display: flex; justify-content: flex-end; align-items: center; gap: var(--espacio-3);
-  background: var(--naranja-oscuro); padding: var(--espacio-2) var(--espacio-3); min-height: 3.25rem;
+  background: var(--azul-278); padding: var(--espacio-2) var(--espacio-3); min-height: 3.25rem;
 }
 .crear-proyecto { position: relative; }
 .boton-crear {
@@ -558,5 +567,3 @@ html.accesible .acceso-form input { border-width: 2px; }
 html.accesible .pestanas a[aria-current="page"] { text-decoration: underline; border-bottom-width: 5px; }
 html.accesible .lateral-nav a[aria-current="page"] { text-decoration: underline; border-left-width: 6px; }
 html.accesible .ficha-marca input { opacity: 1; border-color: #000; }
-html.accesible .barra-proyectos { background: #8a3a00; }
-html.accesible .boton-crear { background: #fff; }
