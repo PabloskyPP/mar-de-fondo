@@ -1,0 +1,57 @@
+{# Barra lateral de la cuenta. El consumo de créditos solo se muestra si el servidor lo da
+   (contexto «creditos» con consumo, limite y al_limite); hoy no lo registra. #}
+<aside class="lateral" id="lateral" aria-label="Cuenta" data-i18n-attr="aria-label:lat.aria">
+  <div class="lateral-cuenta">
+    <span class="avatar" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="28" height="28" focusable="false"><circle cx="12" cy="8.5" r="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 20.5c1.4-3.6 4.4-5.5 8-5.5s6.6 1.9 8 5.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    </span>
+    <p class="lateral-nombre">{{ usuario.email }}</p>
+  </div>
+
+  <section class="creditos" aria-labelledby="h-creditos">
+    <h2 id="h-creditos" data-i18n="lat.creditos">Créditos de IA</h2>
+    {% if not usuario.tiene_claves %}
+      <p class="creditos-estado creditos-sin-api" data-i18n="lat.sin_api">API de IA no vinculada, créditos no disponibles para transcribir.</p>
+      <a href="/panel/claves" data-i18n="lat.vincular">Vincular claves de API</a>
+    {% elif creditos is defined and creditos and creditos.limite %}
+      <progress class="creditos-barra" value="{{ [creditos.consumo, creditos.limite] | min }}" max="{{ creditos.limite }}"
+                aria-labelledby="h-creditos"></progress>
+      <p class="creditos-estado">{{ creditos.consumo }} / {{ creditos.limite }} {{ creditos.unidad }}</p>
+      {% if creditos.al_limite %}
+      <p class="creditos-estado creditos-limite" data-i18n="lat.al_limite">Créditos IA al límite. No se puede transcribir.</p>
+      <button type="button" class="enlace-boton" aria-controls="panel-limite" aria-expanded="false" data-abre="panel-limite"
+              data-i18n="lat.aumentar">¿Aumentar el límite de tokens para usar?</button>
+      {% endif %}
+    {% else %}
+      <p class="creditos-estado" data-i18n="lat.sin_datos">Claves de OpenRouter y ElevenLabs vinculadas. El servidor todavía no registra el consumo ni un límite de créditos.</p>
+    {% endif %}
+  </section>
+
+  <nav class="lateral-nav" aria-label="Cuenta" data-i18n-attr="aria-label:lat.aria">
+    <a href="/panel/proyectos" {% if seccion == 'proyectos' %}aria-current="page"{% endif %} data-i18n="lat.proyectos">Proyectos</a>
+    <a href="/panel" {% if seccion == 'panel' %}aria-current="page"{% endif %} data-i18n="lat.subidas">Subidas</a>
+    <a href="/panel/claves" {% if seccion == 'claves' %}aria-current="page"{% endif %} data-i18n="lat.claves">Claves de API</a>
+  </nav>
+
+  <div class="lateral-sesion">
+    <form method="post" action="/panel/salir"><button type="submit" class="boton-secundario" data-i18n="lat.cambiar">Cambiar de cuenta</button></form>
+    <form method="post" action="/panel/salir"><button type="submit" class="boton-secundario" data-i18n="lat.salir">Cerrar sesión</button></form>
+  </div>
+</aside>
+
+{% if creditos is defined and creditos and creditos.al_limite %}
+<section class="panel-limite" id="panel-limite" aria-labelledby="h-limite" hidden>
+  <h2 id="h-limite" data-i18n="lat.limite_h">Límite de tokens</h2>
+  <form method="post" action="/panel/limite">
+    <p><span data-i18n="lat.limite_actual">Límite actual de tokens</span>: <strong>{{ creditos.limite }}</strong></p>
+    <div class="campo">
+      <label for="nuevo-limite" data-i18n="lat.limite_nuevo">Nuevo límite de tokens</label>
+      <input id="nuevo-limite" name="limite" type="number" min="1" step="1" inputmode="numeric" required>
+    </div>
+    <div class="acciones">
+      <button type="submit" class="boton" data-i18n="lat.guardar">Guardar</button>
+      <button type="button" class="boton-secundario" data-cierra="panel-limite" data-i18n="lat.cancelar">Cancelar</button>
+    </div>
+  </form>
+</section>
+{% endif %}
