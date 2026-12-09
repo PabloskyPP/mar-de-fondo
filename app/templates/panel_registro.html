@@ -1,0 +1,30 @@
+{% extends "acceso_base.html" %}
+{% block titulo_clave %}tit.registro{% endblock %}
+{% block titulo %}Crear cuenta{% endblock %}
+
+{% block formulario %}
+<h1 class="acceso-titulo" data-i18n="reg.titulo">Crear cuenta</h1>
+{% if not abierto %}
+<p class="acceso-nota" role="status" data-i18n="reg.cerrado">El registro desde la web no está activado en este servidor. Pide una cuenta a quien lo administra.</p>
+{% endif %}
+{% if error %}<p class="acceso-error" role="alert">{{ error }}</p>{% endif %}
+<form method="post" action="/panel/registro" class="acceso-form" id="form-registro" novalidate
+      data-min="{{ min_contrasena }}">
+  <fieldset {% if not abierto %}disabled{% endif %}>
+    <legend class="solo-lectores" data-i18n="reg.titulo">Crear cuenta</legend>
+    <label for="reg-email" data-i18n="reg.email">Introduce tu correo</label>
+    <input id="reg-email" name="email" type="email" value="{{ email }}" required autocomplete="email"
+           aria-describedby="reg-error">
+    <label for="reg-contrasena" data-i18n="reg.contrasena">Introduce tu contraseña</label>
+    <input id="reg-contrasena" name="contrasena" type="password" required minlength="{{ min_contrasena }}"
+           autocomplete="new-password" aria-describedby="reg-ayuda reg-error">
+    <label for="reg-repetir" data-i18n="reg.repetir">Repite tu contraseña</label>
+    <input id="reg-repetir" name="repetir" type="password" required autocomplete="new-password"
+           aria-describedby="reg-error">
+    <p class="acceso-ayuda" id="reg-ayuda" data-i18n="reg.ayuda" data-i18n-args='{{ {"n": min_contrasena} | tojson }}'>Al menos {{ min_contrasena }} caracteres.</p>
+    <p class="acceso-error" id="reg-error" role="alert" hidden></p>
+    <button class="boton-acceso" type="submit" data-i18n="reg.boton">Crear cuenta</button>
+  </fieldset>
+</form>
+<p class="acceso-enlaces"><a href="/panel/entrar" data-i18n="acc.volver">Volver a Acceso</a></p>
+{% endblock %}

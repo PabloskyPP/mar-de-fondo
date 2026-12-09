@@ -1,0 +1,14 @@
+{% extends "acceso_base.html" %}
+{% block titulo_clave %}tit.recuperar{% endblock %}
+{% block titulo %}Recuperar contraseña{% endblock %}
+
+{% block formulario %}
+<h1 class="acceso-titulo" data-i18n="rec.titulo">Recuperar contraseña</h1>
+<p class="acceso-nota" role="status" data-i18n="rec.no_disponible">La recuperación de contraseña todavía no está disponible en el servidor: no se enviará ningún correo.</p>
+<form method="get" action="/panel/recuperar/codigo" class="acceso-form">
+  <label for="rec-email" data-i18n="rec.email">Escribe el correo de recuperación</label>
+  <input id="rec-email" type="email" required autocomplete="email">
+  <button class="boton-acceso" type="submit" data-i18n="rec.enviar">Enviar código de recuperación</button>
+</form>
+<p class="acceso-enlaces"><a href="/panel/entrar" data-i18n="acc.volver">Volver a Acceso</a></p>
+{% endblock %}

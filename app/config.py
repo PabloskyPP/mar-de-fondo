@@ -97,6 +97,8 @@ class Ajustes(BaseSettings):
     secreto: str = ""
     # true detrás de https (la cookie de sesión solo viaja por conexión segura).
     cookie_segura: bool = False
+    # true para dejar crear cuentas desde /panel/registro (por defecto solo con app.usuarios).
+    registro_web: bool = False
     modelo_segmentacion: str = "anthropic/claude-sonnet-5.5"
     elevenlabs_url: str = "https://api.elevenlabs.io/v1/speech-to-text"
     openrouter_url: str = "https://eu.openrouter.ai/api/v1"
