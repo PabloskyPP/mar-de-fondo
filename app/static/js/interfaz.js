@@ -31,6 +31,12 @@
       marco.classList.toggle("lateral-oculta", oculta);
       lateral.hidden = oculta;
       boton.setAttribute("aria-expanded", oculta ? "false" : "true");
+      boton.firstElementChild.textContent = oculta ? ">>" : "<<";
+      var clave = oculta ? "lat.mostrar" : "lat.ocultar";
+      var texto = t(clave, null, oculta ? "Mostrar la barra lateral" : "Ocultar la barra lateral");
+      boton.setAttribute("data-i18n-attr", "title:" + clave + ";aria-label:" + clave);
+      boton.title = texto;
+      boton.setAttribute("aria-label", texto);
     }
     // En pantallas estrechas empieza plegada salvo que se haya abierto a mano.
     var guardado = leer(CLAVE_LATERAL);

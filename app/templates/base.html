@@ -13,14 +13,13 @@
 
   {% block marco %}
   <div class="marco{% if usuario %} con-lateral{% endif %}" id="marco">
-    {% if usuario %}{% include "_lateral.html" %}{% endif %}
+    {% if usuario %}{% include "_lateral.html" %}
+    <button type="button" class="btn-lateral" id="btn-lateral" aria-controls="lateral" aria-expanded="true"
+            title="Ocultar la barra lateral" aria-label="Ocultar la barra lateral"
+            data-i18n-attr="title:lat.ocultar;aria-label:lat.ocultar"><span aria-hidden="true">&lt;&lt;</span></button>
+    {% endif %}
     <div class="marco-principal">
       <header class="cabecera">
-        {% if usuario %}
-        <button type="button" class="btn-lateral" id="btn-lateral" aria-controls="lateral" aria-expanded="true"
-                title="Mostrar u ocultar la barra lateral" data-i18n="lat.alternar"
-                data-i18n-attr="title:lat.alternar_titulo">Menú</button>
-        {% endif %}
         {% if usuario and seccion in ('proyectos', 'claves') %}{% set marca_nombre = "Voces conectadas" %}
         {% elif proyecto_actual and not viendo_demo %}{% set marca_nombre = proyecto_actual.nombre %}
         {% else %}{% set marca_nombre = None %}{% endif %}

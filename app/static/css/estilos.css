@@ -356,15 +356,16 @@ input[type="text"]:focus, input[type="email"]:focus, input[type="password"]:focu
 .panel-error { border-color: var(--ladrillo); border-left-width: 6px; }
 
 /* ---------- Marco: barra lateral plegable + columna principal ---------- */
-.marco.con-lateral { display: grid; grid-template-columns: var(--ancho-lateral) minmax(0, 1fr); min-height: 100vh; }
-.marco.con-lateral.lateral-oculta { grid-template-columns: minmax(0, 1fr); }
+.marco.con-lateral { display: grid; grid-template-columns: var(--ancho-lateral) 1.75rem minmax(0, 1fr); min-height: 100vh; }
+.marco.con-lateral.lateral-oculta { grid-template-columns: 1.75rem minmax(0, 1fr); }
 .marco-principal { min-width: 0; }
 .cabecera { max-width: none; }
 .btn-lateral {
-  font: inherit; font-size: 0.9rem; font-weight: 600; color: var(--mar); background: var(--superficie);
-  border: 1.5px solid var(--mar); border-radius: var(--radio); padding: 0.4rem 0.8rem; cursor: pointer;
+  position: sticky; top: 0; align-self: start; height: 100vh; width: 100%; padding: 0;
+  font: 700 0.95rem/1 var(--sans); letter-spacing: -0.08em; color: var(--mar); background: var(--superficie);
+  border: 0; border-right: 1px solid var(--linea); cursor: pointer;
 }
-.btn-lateral[aria-expanded="true"] { background: var(--activo-fondo); }
+.btn-lateral:hover { background: var(--activo-fondo); }
 .enlace-acceso { font-weight: 600; }
 .enlace-boton {
   font: inherit; color: var(--mar); background: none; border: 0; padding: 0; cursor: pointer;
@@ -403,7 +404,8 @@ input[type="text"]:focus, input[type="email"]:focus, input[type="password"]:focu
 .panel-limite .acciones { display: flex; gap: var(--espacio-2); margin-top: var(--espacio-3); }
 
 @media (max-width: 48rem) {
-  .marco.con-lateral { grid-template-columns: minmax(0, 1fr); }
+  .marco.con-lateral, .marco.con-lateral.lateral-oculta { grid-template-columns: minmax(0, 1fr); }
+  .btn-lateral { position: static; height: 2rem; border-right: 0; border-bottom: 1px solid var(--linea); }
   .lateral { position: static; min-height: 0; border-right: 0; border-bottom: 1px solid var(--linea); }
 }
 
