@@ -6,56 +6,47 @@
   <title data-i18n-pagina="{% block titulo_clave %}{% endblock %}">{% block titulo %}Mar de Fondo{% endblock %} · Mar de Fondo</title>
   <link rel="stylesheet" href="/static/css/estilos.css">
   <script src="/static/js/i18n.js"></script>
+  <script src="/static/js/interfaz.js" defer></script>
 </head>
 <body class="{% block clase_body %}{% endblock %}">
   <a class="saltar" href="#contenido" data-i18n="ui.saltar">Saltar al contenido</a>
 
-  <header class="cabecera">
-    <div class="preferencias" role="group" aria-label="Preferencias de visualización" data-i18n-attr="aria-label:ui.preferencias">
-      <button type="button" id="btn-accesibilidad" class="btn-accesibilidad" aria-pressed="false"
-              title="Activa o desactiva el modo accesible: texto más grande y colores de alto contraste"
-              data-i18n="ui.accesibilidad" data-i18n-attr="title:ui.accesibilidad_titulo">Accesibilidad</button>
-      <label class="selector-idioma" for="selector-idioma">
-        <span data-i18n="ui.idioma">Idioma</span>
-        <select id="selector-idioma" title="Cambiar el idioma de la interfaz" data-i18n-attr="title:ui.idioma_titulo">
-          <option value="es" lang="es">Castellano</option>
-          <option value="gl" lang="gl">Galego</option>
-          <option value="en" lang="en">English</option>
-        </select>
-      </label>
-    </div>
-    <a class="marca" href="/" aria-label="Mar de Fondo, inicio" data-i18n-attr="aria-label:marca.aria">
-      <span class="marca-nombre">Mar de Fondo.</span>
-      <span class="marca-sub" data-i18n="marca.sub">Archivo de memoria oral · aAntena</span>
-    </a>
-    <nav class="navegacion" aria-label="Principal" data-i18n-attr="aria-label:nav.aria">
-      <a href="/" {% if seccion == 'inicio' %}aria-current="page"{% endif %} data-i18n="nav.explorar">Explorar</a>
-      <a href="/catalogo" {% if seccion == 'catalogo' %}aria-current="page"{% endif %} data-i18n="nav.entrevistas">Entrevistas</a>
-      <a href="/resultados" {% if seccion == 'resultados' %}aria-current="page"{% endif %} data-i18n="nav.demo">Búsqueda de demostración</a>
-      <a href="/panel" {% if seccion == 'panel' %}aria-current="page"{% endif %} data-i18n="nav.panel">Panel</a>
-    </nav>
-    {% if proyectos %}
-    <form class="selector-proyecto" method="post" action="/panel/proyecto">
-      <label for="proyecto-activo">Proyecto</label>
-      <select id="proyecto-activo" name="proyecto" onchange="this.form.submit()">
-        {% for p in proyectos %}
-        <option value="{{ p.id }}" {% if proyecto_actual and proyecto_actual.id == p.id %}selected{% endif %}>{{ p.nombre }}</option>
-        {% endfor %}
-        <option value="demo" {% if not proyecto_actual %}selected{% endif %}>Demo (pública)</option>
-      </select>
-      <input type="hidden" name="volver" value="{{ request.url.path }}">
-      <noscript><button class="boton-secundario" type="submit">Cambiar</button></noscript>
-    </form>
+  {% block marco %}
+  <div class="marco{% if usuario %} con-lateral{% endif %}" id="marco">
+    {% if usuario %}{% include "_lateral.html" %}
+    <button type="button" class="btn-lateral" id="btn-lateral" aria-controls="lateral" aria-expanded="true"
+            title="Ocultar la barra lateral" aria-label="Ocultar la barra lateral"
+            data-i18n-attr="title:lat.ocultar;aria-label:lat.ocultar"><span aria-hidden="true">&lt;&lt;</span></button>
     {% endif %}
-  </header>
+    <div class="marco-principal">
+      <header class="cabecera">
+        {% if usuario and seccion in ('proyectos', 'claves') %}{% set marca_nombre = "Voces conectadas" %}
+        {% elif proyecto_actual and not viendo_demo %}{% set marca_nombre = proyecto_actual.nombre %}
+        {% else %}{% set marca_nombre = None %}{% endif %}
+        {% if marca_nombre %}
+        <a class="marca" href="{{ '/panel/proyectos' if usuario else '/' }}" aria-label="{{ marca_nombre }}, inicio"
+           data-i18n-attr="aria-label:marca.aria_nombre" data-i18n-args='{{ {"nombre": marca_nombre} | tojson }}'>
+          <span class="marca-nombre">{{ marca_nombre }}</span>
+          <span class="marca-sub" data-i18n="marca.sub_corto">Archivo de memoria oral</span>
+        </a>
+        {% else %}
+        <a class="marca" href="{{ '/panel/proyectos' if usuario else '/' }}" aria-label="Mar de Fondo, inicio" data-i18n-attr="aria-label:marca.aria">
+          <span class="marca-nombre">Mar de Fondo</span>
+          <span class="marca-sub" data-i18n="marca.sub">Archivo de memoria oral · aAntena</span>
+        </a>
+        {% endif %}
+        {% include "_preferencias.html" %}
+        {% if not usuario %}<a class="enlace-acceso" href="/panel/entrar" data-i18n="nav.panel">Acceso</a>{% endif %}
+      </header>
 
-  <main id="contenido" class="contenido">
-    {% block contenido %}{% endblock %}
-  </main>
+      {% if seccion in ('inicio', 'catalogo', 'resultados') %}{% include "_proyecto_cabecera.html" %}{% endif %}
 
-  <footer class="pie">
-    <p data-i18n="pie">Prototipo de desarrollo. Los resultados son fragmentos próximos en significado a la consulta, no una respuesta verificada ni una garantía de pertinencia.</p>
-  </footer>
+      <main id="contenido" class="contenido">
+        {% block contenido %}{% endblock %}
+      </main>
+    </div>
+  </div>
+  {% endblock %}
 
   {% block scripts %}{% endblock %}
 </body>

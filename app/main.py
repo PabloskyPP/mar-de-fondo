@@ -470,6 +470,8 @@ def crear_app(
         if uid is not None and "proyectos" not in contexto:
             contexto = {**contexto, "proyectos": request.app.state.almacen.proyectos_de(uid),
                         "proyecto_actual": proyecto_actual(request)}
+        if uid is not None and "usuario" not in contexto:
+            contexto = {**contexto, "usuario": request.app.state.almacen.usuario(uid)}
         return plantillas.TemplateResponse(request, plantilla, contexto, status_code=status)
 
     # ---- Vistas ---------------------------------------------------------
@@ -479,14 +481,19 @@ def crear_app(
         busqueda, catalogo, _ = estado(request)
         motivo = request.app.state.buscador.motivo_no_disponible()
         return responder(request, "inicio.html", {
-            "seccion": "inicio", "busqueda": busqueda,
-            "entrevistas": catalogo.todas(), "temas": catalogo.temas,
+            "seccion": "inicio", "busqueda": busqueda, "es_demo": proyecto_id_de(request) is None,
+            "temas": catalogo.temas,
             "buscador_listo": motivo is None, "motivo_buscador": motivo,
         })
 
     @app.get("/catalogo", response_class=HTMLResponse)
-    async def pagina_catalogo(request: Request, persona: str = "", tema: str = "", lugar: str = ""):
+    async def pagina_catalogo(request: Request, persona: str = "", tema: str = "", lugar: str = "",
+                              borrados: int | None = None, fallidos: int = 0):
         busqueda, catalogo, _ = estado(request)
+        # Solo en un proyecto propio se pueden marcar vídeos para quitarlos (nunca en la demo).
+        proyecto = proyecto_actual(request)
+        subida_de_id = ({s.interview_id: s.id for s in request.app.state.almacen.subidas_de(proyecto.usuario_id, proyecto.id)}
+                        if proyecto else {})
         todas = catalogo.todas()
         filtradas = catalogo.filtrar(persona, tema, lugar)
         filas = []
@@ -495,8 +502,10 @@ def crear_app(
                 "e": e,
                 "n_cortes": len(busqueda.de_entrevista(e.interview_id)),
                 "video": catalogo.estado_video(e.interview_id),
+                "subida_id": subida_de_id.get(e.interview_id),
             })
         return responder(request, "catalogo.html", {
+            "proyecto_borrable": proyecto, "borrados": borrados, "fallidos": max(fallidos, 0),
             "seccion": "catalogo", "filas": filas, "total": len(todas),
             "persona": persona, "tema": tema, "lugar": lugar,
             "temas": catalogo.temas, "lugares": catalogo.lugares,
@@ -505,7 +514,7 @@ def crear_app(
 
     @app.get("/resultados", response_class=HTMLResponse)
     async def pagina_resultados(request: Request, q: str = "", tipo: str = "ambos", terminos: str = ""):
-        catalogo = catalogo_de(request)
+        catalogo = catalogo_de(request, proyecto_id_de(request))
         q = q.strip()
         tipo = tipo if tipo in TIPOS else "ambos"
         terminos = ", ".join(terminos_de(terminos))

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 import shutil
 import tempfile
 from pathlib import Path
@@ -18,6 +19,7 @@ from .proceso.audio import es_video
 from . import trozos
 from . import borrado, proyectos
 from .subidas import Proyecto, Subida, Usuario, interview_id_interno
+from .usuarios import MIN_CONTRASENA
 
 log = logging.getLogger("mardefondo.panel")
 
@@ -27,6 +29,7 @@ TROZO = 1024 * 1024
 IDIOMAS = ("gl", "es")
 # Pausa tras un login fallido, contra la fuerza bruta (las pruebas la ponen a 0).
 PAUSA_LOGIN_FALLIDO = 1.0
+EMAIL_VALIDO = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 TEXTO_ESTADO = {
     "subido": "Subido, en cola",
     "audio": "Extrayendo el audio y transcribiendo",
@@ -106,8 +109,44 @@ def crear_router(ajustes: Ajustes) -> APIRouter:
     def pagina_claves(request: Request, u: Usuario, aviso: str | None = None):
         almacen = request.app.state.almacen
         return pagina(request, "panel_claves.html", {
-            "usuario": u, "subidas": [], "mascaras": almacen.mascaras(u.id), "aviso": aviso,
+            "seccion": "claves", "usuario": u, "subidas": [], "mascaras": almacen.mascaras(u.id), "aviso": aviso,
         })
+
+    def tamano_videos(subidas: list[Subida]) -> int:
+        total = 0
+        for s in subidas:
+            try:
+                total += (ajustes.subidas_ruta / "videos" / s.video).stat().st_size
+            except OSError:
+                pass
+        return total
+
+    def pagina_proyectos(request: Request, u: Usuario, error: str | None = None, status: int = 200):
+        almacen = request.app.state.almacen
+        filas = []
+        for p in almacen.proyectos_de(u.id):
+            subidas = almacen.subidas_de(u.id, p.id)
+            filas.append({
+                "p": p, "n_videos": len(subidas),
+                "gb": tamano_videos(subidas) / 1024**3,
+                "modificado": max([s.actualizado for s in subidas] + [p.creado]),
+            })
+        # La demo es un proyecto fijo, común a todas las cuentas: se lee del catálogo público, sin copiarla.
+        demo = request.app.state.catalogo.vista(None)
+        tamano_demo = 0
+        for e in demo.todas():
+            ruta = demo.estado_video(e.interview_id).ruta
+            try:
+                tamano_demo += ruta.stat().st_size if ruta else 0
+            except OSError:
+                pass
+        viendo_demo = proyectos.ve_demo(request.session)
+        return pagina(request, "proyectos.html", {
+            "seccion": "proyectos", "usuario": u, "filas": filas, "error": error,
+            "demo": {"n_videos": len(demo.todas()), "gb": tamano_demo / 1024**3},
+            "viendo_demo": viendo_demo,
+            "proyecto_actual": None if viendo_demo else proyecto_activo(request, u),
+        }, status)
 
     def validar_datos(request: Request, u: Usuario, proyecto: Proyecto | None, persona: str, idioma: str,
                       nombre_video: str | None) -> tuple[str | None, str, str]:
@@ -188,7 +227,102 @@ def crear_router(ajustes: Ajustes) -> APIRouter:
         request.session.clear()
         request.session["usuario_id"] = u.id
         request.session[proyectos.SESION_PROYECTO] = request.app.state.almacen.proyecto_inicial(u.id).id
-        return RedirectResponse("/panel", status_code=303)
+        return RedirectResponse("/panel/proyectos", status_code=303)
+
+    @router.get("/registro")
+    async def registro_form(request: Request):
+        if not ajustes.secreto:
+            return apagado()
+        return pagina(request, "panel_registro.html", {
+            "error": None, "email": "", "abierto": ajustes.registro_web, "min_contrasena": MIN_CONTRASENA})
+
+    @router.post("/registro")
+    async def registro(request: Request):
+        if not ajustes.secreto:
+            return apagado()
+        if not ajustes.registro_web:
+            raise HTTPException(403, "El registro desde la web no está activado")
+        form = await request.form()
+        email = str(form.get("email", "")).strip()
+        contrasena = str(form.get("contrasena", ""))
+        error = None
+        if not EMAIL_VALIDO.match(email):
+            error = "Escribe un correo válido"
+        elif len(contrasena) < MIN_CONTRASENA:
+            error = f"La contraseña necesita al menos {MIN_CONTRASENA} caracteres"
+        elif contrasena != str(form.get("repetir", "")):
+            error = "Las contraseñas no coinciden"
+        if error is None:
+            try:
+                u = await run_in_threadpool(request.app.state.almacen.crear_usuario, email, contrasena)
+            except ValueError:
+                error = "No se ha podido crear la cuenta con ese correo"
+        if error:
+            return pagina(request, "panel_registro.html", {
+                "error": error, "email": email, "abierto": True, "min_contrasena": MIN_CONTRASENA}, 400)
+        request.session.clear()
+        request.session["usuario_id"] = u.id
+        request.session[proyectos.SESION_PROYECTO] = request.app.state.almacen.proyecto_inicial(u.id).id
+        return RedirectResponse("/panel/proyectos", status_code=303)
+
+    # La recuperación de contraseña aún no existe en el servidor: solo las pantallas.
+    @router.get("/recuperar")
+    async def recuperar_form(request: Request):
+        if not ajustes.secreto:
+            return apagado()
+        return pagina(request, "panel_recuperar.html", {})
+
+    @router.get("/recuperar/codigo")
+    async def recuperar_codigo(request: Request):
+        if not ajustes.secreto:
+            return apagado()
+        return pagina(request, "panel_recuperar_codigo.html", {})
+
+    @router.get("/proyectos")
+    async def lista_proyectos(request: Request):
+        if not ajustes.secreto:
+            return apagado()
+        u = usuario_de(request)
+        return pagina_proyectos(request, u) if u else a_entrar()
+
+    @router.post("/videos/borrar")
+    async def borrar_videos(request: Request):
+        """Quita del proyecto activo los vídeos marcados en la página de vídeos."""
+        if not ajustes.secreto:
+            return apagado()
+        u = usuario_de(request)
+        if not u:
+            return a_entrar()
+        if proyectos.ve_demo(request.session):
+            raise HTTPException(403, "Los vídeos de la demostración no se pueden borrar")
+        form = await request.form()
+        actual = proyecto_activo(request, u)
+        # El formulario dice de qué proyecto vienen: si ya no es el activo, no se borra nada.
+        if str(form.get("proyecto_id", "")) != str(actual.id):
+            raise HTTPException(409, "El proyecto activo ha cambiado; vuelve a cargar la página")
+        try:
+            ids = {int(str(v)) for v in form.getlist("subida")}
+        except ValueError:
+            raise HTTPException(400, "Selección no válida")
+        almacen = request.app.state.almacen
+        borrados = fallidos = 0
+        for sid in sorted(ids):
+            if await run_in_threadpool(almacen.subida_de, u.id, sid, actual.id) is None:
+                fallidos += 1
+                continue
+            try:
+                hecha = await run_in_threadpool(borrado.borrar_entrevista, ajustes, almacen, sid, u.id)
+            except Exception:
+                log.exception("No se pudo borrar la subida %s", sid)
+                hecha = None
+            if hecha is None:
+                fallidos += 1
+            else:
+                borrados += 1
+        refrescar = getattr(request.app.state, "refrescar", None)
+        if refrescar is not None and borrados:
+            await run_in_threadpool(refrescar)
+        return RedirectResponse(f"/catalogo?borrados={borrados}&fallidos={fallidos}", status_code=303)
 
     @router.post("/salir")
     async def salir(request: Request):
@@ -468,7 +602,7 @@ def crear_router(ajustes: Ajustes) -> APIRouter:
     def volver_a(form, defecto: str = "/panel") -> str:
         destino = str(form.get("volver", "") or "")
         # Solo páginas propias conocidas: nunca se redirige a lo que mande el formulario.
-        for ruta in ("/panel/claves", "/panel", "/resultados", "/catalogo", "/"):
+        for ruta in ("/panel/claves", "/panel/proyectos", "/panel", "/resultados", "/catalogo", "/"):
             if destino == ruta:
                 return ruta
         return defecto
@@ -504,9 +638,11 @@ def crear_router(ajustes: Ajustes) -> APIRouter:
             proyecto = await run_in_threadpool(
                 request.app.state.almacen.crear_proyecto, u.id, str(form.get("nombre", "")))
         except ValueError as exc:
+            if volver_a(form) == "/panel/proyectos":
+                return pagina_proyectos(request, u, str(exc), 400)
             return pagina_panel(request, u, str(exc), 400)
         proyectos.elegir(request.session, proyecto)
-        return RedirectResponse("/panel", status_code=303)
+        return RedirectResponse(volver_a(form), status_code=303)
 
     @router.post("/proyectos/{proyecto_id}/borrar")
     async def borrar_proyecto(request: Request, proyecto_id: int):
@@ -525,7 +661,7 @@ def crear_router(ajustes: Ajustes) -> APIRouter:
         shutil.rmtree(ajustes.indice_subidas_ruta / f"p{int(proyecto_id)}", ignore_errors=True)
         if request.session.get(proyectos.SESION_PROYECTO) == proyecto_id:
             request.session.pop(proyectos.SESION_PROYECTO, None)
-        return RedirectResponse("/panel", status_code=303)
+        return RedirectResponse(volver_a(await request.form()), status_code=303)
 
     @router.post("/mover")
     async def mover_o_copiar(request: Request):

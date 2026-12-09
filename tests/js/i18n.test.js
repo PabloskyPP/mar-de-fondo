@@ -11,7 +11,7 @@ const CODIGO = fs.readFileSync(path.join(RAIZ, "static", "js", "i18n.js"), "utf8
 const BASE = `<!doctype html><html lang="es"><head><title>x</title></head><body>
 <button id="btn-accesibilidad" aria-pressed="false"></button>
 <select id="selector-idioma"><option value="es">Castellano</option><option value="gl">Galego</option><option value="en">English</option></select>
-<p id="a" data-i18n="nav.explorar">Explorar</p>
+<p id="a" data-i18n="nav.explorar">Explorador</p>
 <p id="b" data-i18n="res.ver_corte" data-i18n-args='{"t":"01:00"}'>Ver corte desde 01:00</p>
 </body></html>`;
 
@@ -49,12 +49,12 @@ test("todas las claves usadas en las plantillas existen", async () => {
 test("cambiar de idioma traduce sin recargar y se guarda", async () => {
   const w = await montar();
   w.mdf.fijarIdioma("en");
-  assert.equal(w.document.getElementById("a").textContent, "Explore");
+  assert.equal(w.document.getElementById("a").textContent, "Explorer");
   assert.match(w.document.getElementById("b").textContent, /01:00/);
   assert.equal(w.document.documentElement.lang, "en");
   assert.equal(w.localStorage.getItem("mdf.idioma"), "en");
   w.mdf.fijarIdioma("es");
-  assert.equal(w.document.getElementById("a").textContent, "Explorar");
+  assert.equal(w.document.getElementById("a").textContent, "Explorador");
 });
 
 test("el idioma guardado se aplica al cargar", async () => {
@@ -75,6 +75,6 @@ test("el modo accesible alterna la clase, aria-pressed y persiste; es independie
   assert.ok(html.classList.contains("accesible"));
   w.mdf.fijarAccesible(false);
   assert.ok(!html.classList.contains("accesible"));
-  assert.equal(w.document.getElementById("a").textContent, "Explore");
+  assert.equal(w.document.getElementById("a").textContent, "Explorer");
   assert.ok((await montar({ "mdf.accesibilidad": "1" })).document.documentElement.classList.contains("accesible"));
 });

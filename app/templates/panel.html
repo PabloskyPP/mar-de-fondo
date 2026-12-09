@@ -1,9 +1,8 @@
 {% extends "base.html" %}
-{% block titulo %}Panel{% endblock %}
+{% block titulo %}Subidas{% endblock %}
 
 {% block contenido %}
-<h1>Panel</h1>
-{% include "_panel_cabecera.html" %}
+<h1 data-i18n="lat.subidas">Subidas</h1>
 
 {% if error %}<p class="aviso-datos panel-error" role="alert">{{ error }}</p>{% endif %}
 
