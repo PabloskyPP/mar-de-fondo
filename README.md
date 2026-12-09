@@ -503,6 +503,6 @@ MDF_COLA_AUTOMATICA=false
 MDF_TRANSCRIPTOR=falso
 7) Arrancar el servidor y abrir la web:
 python -m uvicorn app.main:app --reload
-Abrir el navegador en http://127.0.0.1:8000/
-8) Para probar funciones de acceso a cuenta, primero tienes que crear una cuenta local, ejecuta el script:
+8) Abrir el navegador en http://127.0.0.1:8000/
+9) Para probar funciones de acceso a cuenta, primero tienes que crear una cuenta local, ejecuta el script:
 python crear_cuenta_local.py              *Antes en este mismo archivo puedes escribir el correo o correos de cuenta(s) que quieres registrar
