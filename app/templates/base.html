@@ -21,10 +21,21 @@
                 title="Mostrar u ocultar la barra lateral" data-i18n="lat.alternar"
                 data-i18n-attr="title:lat.alternar_titulo">Menú</button>
         {% endif %}
+        {% if usuario and seccion in ('proyectos', 'claves') %}{% set marca_nombre = "Voces conectadas" %}
+        {% elif proyecto_actual and not viendo_demo %}{% set marca_nombre = proyecto_actual.nombre %}
+        {% else %}{% set marca_nombre = None %}{% endif %}
+        {% if marca_nombre %}
+        <a class="marca" href="{{ '/panel/proyectos' if usuario else '/' }}" aria-label="{{ marca_nombre }}, inicio"
+           data-i18n-attr="aria-label:marca.aria_nombre" data-i18n-args='{{ {"nombre": marca_nombre} | tojson }}'>
+          <span class="marca-nombre">{{ marca_nombre }}</span>
+          <span class="marca-sub" data-i18n="marca.sub_corto">Archivo de memoria oral</span>
+        </a>
+        {% else %}
         <a class="marca" href="{{ '/panel/proyectos' if usuario else '/' }}" aria-label="Mar de Fondo, inicio" data-i18n-attr="aria-label:marca.aria">
           <span class="marca-nombre">Mar de Fondo</span>
           <span class="marca-sub" data-i18n="marca.sub">Archivo de memoria oral · aAntena</span>
         </a>
+        {% endif %}
         {% include "_preferencias.html" %}
         {% if not usuario %}<a class="enlace-acceso" href="/panel/entrar" data-i18n="nav.panel">Acceso</a>{% endif %}
       </header>

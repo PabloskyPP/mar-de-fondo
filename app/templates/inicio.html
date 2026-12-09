@@ -4,7 +4,7 @@
 
 {% block contenido %}
 <section class="portada">
-  <p class="sobretitulo" data-i18n="inicio.sobretitulo">Voces para escuchar el territorio</p>
+  {% if es_demo %}<p class="sobretitulo" data-i18n="inicio.sobretitulo">Voces para escuchar el territorio</p>{% endif %}
   <h1 data-i18n="inicio.h1">Cada recuerdo abre otra historia.</h1>
   <p class="entradilla" data-i18n="inicio.entradilla">Explora entrevistas, encuentra relatos y escucha a las personas que los cuentan.</p>
 
@@ -41,21 +41,4 @@
 </section>
 {% endif %}
 
-<section class="bloque" aria-labelledby="h-voces">
-  <div class="bloque-cabecera">
-    <h2 id="h-voces" data-i18n="inicio.voces">Conoce las voces</h2>
-    <a href="/catalogo" data-i18n="inicio.ver_todas">Ver todas las entrevistas</a>
-  </div>
-  <ul class="voces">
-    {% for e in entrevistas %}
-    <li>
-      <a class="voz" href="/entrevista/{{ e.interview_id }}">
-        <span class="retrato" aria-hidden="true">{{ e.iniciales }}</span>
-        <span class="voz-nombre">{{ e.persona }}</span>
-        {% if e.lugar %}<span class="voz-meta">{{ e.lugar }}</span>{% endif %}
-      </a>
-    </li>
-    {% endfor %}
-  </ul>
-</section>
 {% endblock %}

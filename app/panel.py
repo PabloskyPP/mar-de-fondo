@@ -131,9 +131,21 @@ def crear_router(ajustes: Ajustes) -> APIRouter:
                 "gb": tamano_videos(subidas) / 1024**3,
                 "modificado": max([s.actualizado for s in subidas] + [p.creado]),
             })
+        # La demo es un proyecto fijo, común a todas las cuentas: se lee del catálogo público, sin copiarla.
+        demo = request.app.state.catalogo.vista(None)
+        tamano_demo = 0
+        for e in demo.todas():
+            ruta = demo.estado_video(e.interview_id).ruta
+            try:
+                tamano_demo += ruta.stat().st_size if ruta else 0
+            except OSError:
+                pass
+        viendo_demo = proyectos.ve_demo(request.session)
         return pagina(request, "proyectos.html", {
             "seccion": "proyectos", "usuario": u, "filas": filas, "error": error,
-            "proyecto_actual": None if proyectos.ve_demo(request.session) else proyecto_activo(request, u),
+            "demo": {"n_videos": len(demo.todas()), "gb": tamano_demo / 1024**3},
+            "viendo_demo": viendo_demo,
+            "proyecto_actual": None if viendo_demo else proyecto_activo(request, u),
         }, status)
 
     def validar_datos(request: Request, u: Usuario, proyecto: Proyecto | None, persona: str, idioma: str,

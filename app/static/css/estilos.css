@@ -1,7 +1,8 @@
 /* Mar de Fondo · estilos
    Todos los colores, tipos y medidas salen de las variables de :root.
    Base sobria (papel claro, azul oscuro de acción) y la identidad naranja
-   (Pantone 165 C) y azul (Pantone 278 C) en el acceso y la barra de proyectos. */
+   (Pantone 165 C) y azul (Pantone 278 C) en el acceso y la barra de proyectos. Sobre ellos el
+   texto va en azul marino (--azul-enlace): 4,5:1 sobre el naranja y 6,3:1 sobre el 278 C (WCAG AA). */
 
 :root {
   --papel: #f7f6f3;
@@ -443,6 +444,8 @@ input[type="text"]:focus, input[type="email"]:focus, input[type="password"]:focu
   background: var(--superficie); border: 1.5px solid var(--tinta); border-radius: var(--radio);
 }
 .tabla-envoltorio { overflow-x: auto; }
+/* Con un menú ⋯ abierto, el desplegable no se recorta dentro de la tabla. */
+.tabla-envoltorio:has(.menu[open]) { overflow: visible; }
 .tabla-proyectos { font-size: 0.95rem; }
 .tabla-proyectos th, .tabla-proyectos td { padding: 0.7rem 0.8rem; vertical-align: middle; }
 .tabla-proyectos thead th { color: var(--tinta); border-bottom: 2px solid var(--tinta); white-space: nowrap; }
@@ -470,7 +473,13 @@ input[type="text"]:focus, input[type="email"]:focus, input[type="password"]:focu
 .compartir legend { font-weight: 700; margin-bottom: var(--espacio-2); }
 .compartir input[type="email"] { width: 100%; }
 .compartir .nota { margin: var(--espacio-2) 0 0; }
-.ver-demo { margin-top: var(--espacio-5); }
+.permisos-titulo { margin: var(--espacio-2) 0 0; font-weight: 700; text-decoration: underline; }
+/* Mismo diseño que .boton-peligro, en azul: invita, no borra. */
+.boton-convidar {
+  justify-self: start; font: inherit; font-weight: 600; cursor: pointer; padding: 0.6rem 1rem; border-radius: var(--radio);
+  background: var(--mar); color: var(--blanco); border: 1.5px solid var(--mar);
+}
+.boton-convidar:disabled { cursor: not-allowed; }
 
 .boton-peligro {
   font: inherit; font-weight: 600; cursor: pointer; padding: 0.6rem 1rem; border-radius: var(--radio);
@@ -508,7 +517,7 @@ body.acceso { background: var(--naranja); color: var(--negro); }
 .acceso .selector-idioma { color: var(--negro); }
 /* El formulario queda centrado, algo por encima de la mitad. */
 .acceso-contenido { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: var(--espacio-5) 1.25rem 18vh; }
-.acceso-titulo { color: var(--hueso); font-size: clamp(2.2rem, 6vw, 3.25rem); margin-bottom: var(--espacio-5); text-align: center; }
+.acceso-titulo { color: var(--azul-enlace); font-size: clamp(2.2rem, 6vw, 3.25rem); margin-bottom: var(--espacio-5); text-align: center; }
 .acceso-form { width: min(30rem, 100%); }
 .acceso-form, .acceso-form fieldset {
   display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--espacio-3) var(--espacio-4); align-items: center;
@@ -521,7 +530,7 @@ body.acceso { background: var(--naranja); color: var(--negro); }
 .acceso-ayuda { margin: 0; font-size: 0.9rem; }
 .boton-acceso {
   justify-self: center; font: inherit; font-weight: 700; cursor: pointer; padding: 0.7rem 1.6rem; margin-top: var(--espacio-2);
-  background: var(--azul-278); color: var(--blanco); border: 1.5px solid var(--azul-enlace); border-radius: var(--radio);
+  background: var(--azul-278); color: var(--azul-enlace); border: 1.5px solid var(--azul-enlace); border-radius: var(--radio);
 }
 .boton-acceso:hover:not(:disabled) { background: #6f9fd6; }
 .acceso-enlaces { width: min(30rem, 100%); display: flex; justify-content: space-between; gap: var(--espacio-4); margin-top: var(--espacio-5); }

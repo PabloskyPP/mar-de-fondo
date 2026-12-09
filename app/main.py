@@ -481,8 +481,8 @@ def crear_app(
         busqueda, catalogo, _ = estado(request)
         motivo = request.app.state.buscador.motivo_no_disponible()
         return responder(request, "inicio.html", {
-            "seccion": "inicio", "busqueda": busqueda,
-            "entrevistas": catalogo.todas(), "temas": catalogo.temas,
+            "seccion": "inicio", "busqueda": busqueda, "es_demo": proyecto_id_de(request) is None,
+            "temas": catalogo.temas,
             "buscador_listo": motivo is None, "motivo_buscador": motivo,
         })
 
@@ -514,7 +514,7 @@ def crear_app(
 
     @app.get("/resultados", response_class=HTMLResponse)
     async def pagina_resultados(request: Request, q: str = "", tipo: str = "ambos", terminos: str = ""):
-        catalogo = catalogo_de(request)
+        catalogo = catalogo_de(request, proyecto_id_de(request))
         q = q.strip()
         tipo = tipo if tipo in TIPOS else "ambos"
         terminos = ", ".join(terminos_de(terminos))

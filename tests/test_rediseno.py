@@ -123,3 +123,50 @@ def test_borrar_videos_propios_del_proyecto_activo(cliente_panel):
                follow_redirects=False)
     assert r.headers["location"] == "/catalogo?borrados=2&fallidos=0"
     assert almacen.subidas_de(yo.id, mio.id) == []
+
+
+def _marca(html):
+    import re
+    m = re.search(r'<span class="marca-nombre">([^<]*)</span>\s*<span class="marca-sub"[^>]*>([^<]*)</span>', html)
+    return m.group(1), m.group(2)
+
+
+def test_proyectos_demo_fija_en_primera_fila_y_menu_compartir(cliente_panel):
+    entrar(cliente_panel)
+    html = cliente_panel.get("/panel/proyectos").text
+    filas = html.split('<tbody>')[1]
+    assert filas.index('id="abrir-demo"') < filas.index("Proyecto inicial")
+    assert 'name="proyecto" value="demo"' in filas
+    assert "Ver la demostración pública" not in html and 'class="ver-demo"' not in html
+    # Menú «Compartir con»: «Permisos» antes de los permisos, «Invitar» en azul y sin borrar nada.
+    menu = filas.split('class="menu-panel"')[1]
+    assert menu.index('proy.permisos') < menu.index('proy.perm_subir')
+    assert 'class="boton-convidar"' in menu and 'type="button"' in menu
+    assert "boton-peligro" not in menu and "/borrar" not in menu
+    # La fila de la demo abre la demo (el catálogo público) y vuelve a la de la cuenta al elegir otro.
+    r = cliente_panel.post("/panel/proyecto", data={"proyecto": "demo", "volver": "/"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/"
+    assert "fila-demo fila-activa" in cliente_panel.get("/panel/proyectos").text
+
+
+def test_marca_segun_el_contexto(cliente_panel):
+    assert _marca(cliente_panel.get("/").text) == ("Mar de Fondo", "Archivo de memoria oral · aAntena")
+    entrar(cliente_panel)
+    assert _marca(cliente_panel.get("/panel/proyectos").text) == ("Voces conectadas", "Archivo de memoria oral")
+    assert _marca(cliente_panel.get("/").text) == ("Proyecto inicial", "Archivo de memoria oral")
+    # El nombre del proyecto no lleva data-i18n: ninguna traducción lo sobrescribe.
+    assert 'class="marca-nombre" data-i18n' not in cliente_panel.get("/").text
+    cliente_panel.post("/panel/proyecto", data={"proyecto": "demo"}, follow_redirects=False)
+    assert _marca(cliente_panel.get("/").text) == ("Mar de Fondo", "Archivo de memoria oral · aAntena")
+
+
+def test_explorador_sin_voces_ni_enlaces_al_catalogo(cliente_panel):
+    demo = cliente_panel.get("/").text
+    assert "inicio.sobretitulo" in demo
+    entrar(cliente_panel)
+    html = cliente_panel.get("/").text
+    main = html.split('<main')[1]
+    assert "inicio.sobretitulo" not in main and "inicio.voces" not in main
+    assert "inicio.ver_todas" not in main and 'href="/catalogo"' not in main and "/entrevista/" not in main
+    # La pestaña Vídeos sigue llevando al catálogo.
+    assert 'href="/catalogo"' in html

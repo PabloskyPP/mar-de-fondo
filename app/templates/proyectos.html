@@ -36,6 +36,24 @@
     </tr>
   </thead>
   <tbody>
+    {% if demo %}
+    <tr class="fila-proyecto fila-demo{% if viendo_demo %} fila-activa{% endif %}" data-fila-abre="abrir-demo">
+      <th scope="row">
+        <form method="post" action="/panel/proyecto" id="abrir-demo">
+          <input type="hidden" name="proyecto" value="demo">
+          <input type="hidden" name="volver" value="/">
+          <button type="submit" class="enlace-boton fila-nombre">demo</button>
+        </form>
+      </th>
+      <td class="num">{{ demo.n_videos }}</td>
+      <td class="num">{{ '%.2f' | format(demo.gb) }}</td>
+      <td>—</td>
+      <td>—</td>
+      <td data-i18n="proy.publico">Público</td>
+      <td data-i18n="proy.todos">Todas las cuentas</td>
+      <td></td>
+    </tr>
+    {% endif %}
     {% for f in filas %}
     {% set p = f.p %}
     <tr class="fila-proyecto{% if proyecto_actual and proyecto_actual.id == p.id %} fila-activa{% endif %}" data-fila-abre="abrir-{{ p.id }}">
@@ -62,19 +80,15 @@
                 <legend data-i18n="proy.compartir">Compartir con</legend>
                 <label class="solo-lectores" for="compartir-{{ p.id }}" data-i18n="proy.compartir_email">Correo de la persona</label>
                 <input id="compartir-{{ p.id }}" type="email" placeholder="correo@ejemplo.org" autocomplete="off">
+                <p class="permisos-titulo" data-i18n="proy.permisos">Permisos</p>
                 <label><input type="checkbox"> <span data-i18n="proy.perm_subir">Subir vídeo</span></label>
                 <label><input type="checkbox"> <span data-i18n="proy.perm_eliminar">Eliminar vídeo</span></label>
                 <label><input type="checkbox"> <span data-i18n="proy.perm_buscar">Hacer búsquedas</span></label>
                 <label><input type="checkbox"> <span data-i18n="proy.perm_invitar">Invitar</span></label>
+                <button type="button" class="boton-convidar" data-i18n="proy.convidar">Invitar</button>
               </fieldset>
               <p class="nota" data-i18n="proy.compartir_no">Compartir todavía no está disponible en el servidor.</p>
             </form>
-            {% if filas | length > 1 and f.n_videos == 0 %}
-            <form method="post" action="/panel/proyectos/{{ p.id }}/borrar" data-confirma="proy.borrar_confirma">
-              <input type="hidden" name="volver" value="/panel/proyectos">
-              <button type="submit" class="boton-peligro" data-i18n="proy.borrar">Borrar proyecto vacío</button>
-            </form>
-            {% endif %}
           </div>
         </details>
       </td>
@@ -84,9 +98,4 @@
 </table>
 </div>
 
-<form method="post" action="/panel/proyecto" class="ver-demo">
-  <input type="hidden" name="proyecto" value="demo">
-  <input type="hidden" name="volver" value="/">
-  <button type="submit" class="enlace-boton" data-i18n="proy.ver_demo">Ver la demostración pública</button>
-</form>
 {% endblock %}

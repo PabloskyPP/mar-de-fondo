@@ -245,3 +245,33 @@ def test_un_proyecto_inicial_por_cuenta(inst):
         assert len(ps) == 1
     ids = {inst.almacen.proyecto_inicial(inst.ids[n]).id for n in ("ana", "bea", "carla")}
     assert len(ids) == 3
+
+
+@requiere_ffmpeg
+def test_resultados_usan_el_catalogo_del_proyecto_activo(dos):
+    """Regresión: /resultados tomaba el catálogo de la demo y no el del proyecto activo."""
+    inst, ana, p1, p2, a, b = dos
+    qa, _ = _texto_de_un_tema(inst.ajustes, a.interview_id)
+    qb, _ = _texto_de_un_tema(inst.ajustes, b.interview_id)
+
+    html = ana.get("/resultados", params={"q": qa}).text
+    assert f"/videos/{a.interview_id}" in html and "Ana Pérez" in html
+    assert b.interview_id not in html and "Berta Gil" not in html and DEMO_ID not in html
+
+    _elegir(ana, p2.id)
+    html = ana.get("/resultados", params={"q": qb}).text
+    assert f"/videos/{b.interview_id}" in html and "Berta Gil" in html
+    assert a.interview_id not in html and "Ana Pérez" not in html and DEMO_ID not in html
+
+    # Otra cuenta y la demo no ven nada de Ana.
+    for c in (inst.cuentas["bea"], inst.visitante):
+        for q in (qa, qb):
+            html = c.get("/resultados", params={"q": q}).text
+            assert a.interview_id not in html and b.interview_id not in html
+
+    # Un proyecto vacío no cae en la demo, tampoco en el Explorador.
+    _nuevo_proyecto(inst, "ana", "Vacío")
+    _elegir(ana, next(p for p in inst.almacen.proyectos_de(inst.ids["ana"]) if p.nombre == "Vacío").id)
+    for ruta in ("/resultados", "/", "/catalogo"):
+        html = ana.get(ruta, params={"q": qa} if ruta == "/resultados" else None).text
+        assert DEMO_ID not in html and a.interview_id not in html and b.interview_id not in html, ruta
