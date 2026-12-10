@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import threading
 
-from . import vectores
+from . import miniaturas, vectores
 from .config import Ajustes
 from .proceso import salida
 from .subidas import Almacen, Subida
@@ -31,6 +31,7 @@ def limpiar_ficheros(ajustes: Ajustes, subida: Subida) -> None:
     if subida.video and "/" not in subida.video and "\\" not in subida.video:
         (carpeta / subida.video).unlink(missing_ok=True)
     salida.quitar_entrevista(ajustes, subida.interview_id)
+    miniaturas.quitar_fichero(ajustes, subida.miniatura)
 
 
 def borrar_entrevista(ajustes: Ajustes, almacen: Almacen, subida_id: int,

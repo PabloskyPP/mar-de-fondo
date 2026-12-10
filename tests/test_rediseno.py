@@ -27,12 +27,22 @@ def test_recuperar_no_finge_envio(cliente_panel):
     assert "disabled" in html
 
 
-def test_registro_desactivado_por_defecto(cliente_panel):
+def test_registro_activado_por_defecto(cliente_panel):
+    from app.config import Ajustes
+    assert Ajustes.model_fields["registro_web"].default is True
     r = cliente_panel.post("/panel/registro", data={
         "email": "nueva@ejemplo.org", "contrasena": "x" * 12, "repetir": "x" * 12},
         follow_redirects=False)
-    assert r.status_code == 403
-    assert cliente_panel.app.state.almacen.autenticar("nueva@ejemplo.org", "x" * 12) is None
+    assert r.status_code == 303
+    assert cliente_panel.app.state.almacen.autenticar("nueva@ejemplo.org", "x" * 12) is not None
+
+
+def test_registro_se_puede_cerrar(tmp_path):
+    with cliente_con_cuenta(tmp_path, registro_web=False) as c:
+        r = c.post("/panel/registro", data={
+            "email": "nueva@ejemplo.org", "contrasena": "x" * 12, "repetir": "x" * 12},
+            follow_redirects=False)
+        assert r.status_code == 403
 
 
 @pytest.mark.parametrize("datos", [
@@ -140,7 +150,8 @@ def test_proyectos_demo_fija_en_primera_fila_y_menu_compartir(cliente_panel):
     assert "Ver la demostración pública" not in html and 'class="ver-demo"' not in html
     # Menú «Compartir con»: «Permisos» antes de los permisos, «Invitar» en azul y sin borrar nada.
     menu = filas.split('class="menu-panel"')[1]
-    assert menu.index('proy.permisos') < menu.index('proy.perm_subir')
+    assert menu.index('proy.permisos') < menu.index('proy.rol_editor') < menu.index('proy.rol_espectador')
+    assert menu.count('type="radio"') == 2 and 'proy.perm_' not in menu
     assert 'class="boton-convidar"' in menu and 'type="button"' in menu
     assert "boton-peligro" not in menu and "/borrar" not in menu
     # La fila de la demo abre la demo (el catálogo público) y vuelve a la de la cuenta al elegir otro.

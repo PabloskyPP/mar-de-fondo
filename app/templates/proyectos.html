@@ -80,11 +80,11 @@
                 <legend data-i18n="proy.compartir">Compartir con</legend>
                 <label class="solo-lectores" for="compartir-{{ p.id }}" data-i18n="proy.compartir_email">Correo de la persona</label>
                 <input id="compartir-{{ p.id }}" type="email" placeholder="correo@ejemplo.org" autocomplete="off">
-                <p class="permisos-titulo" data-i18n="proy.permisos">Permisos</p>
-                <label><input type="checkbox"> <span data-i18n="proy.perm_subir">Subir vídeo</span></label>
-                <label><input type="checkbox"> <span data-i18n="proy.perm_eliminar">Eliminar vídeo</span></label>
-                <label><input type="checkbox"> <span data-i18n="proy.perm_buscar">Hacer búsquedas</span></label>
-                <label><input type="checkbox"> <span data-i18n="proy.perm_invitar">Invitar</span></label>
+                <p class="permisos-titulo" id="rol-{{ p.id }}" data-i18n="proy.permisos">Permisos</p>
+                <div role="radiogroup" aria-labelledby="rol-{{ p.id }}">
+                  <label><input type="radio" name="rol-{{ p.id }}" value="editor" checked> <span data-i18n="proy.rol_editor">Editor</span></label>
+                  <label><input type="radio" name="rol-{{ p.id }}" value="espectador"> <span data-i18n="proy.rol_espectador">Espectador (solo búsquedas)</span></label>
+                </div>
                 <button type="button" class="boton-convidar" data-i18n="proy.convidar">Invitar</button>
               </fieldset>
               <p class="nota" data-i18n="proy.compartir_no">Compartir todavía no está disponible en el servidor.</p>

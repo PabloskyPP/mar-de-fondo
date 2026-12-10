@@ -16,7 +16,7 @@ import os
 import shutil
 from pathlib import Path
 
-from . import borrado, vectores
+from . import borrado, miniaturas, vectores
 from .config import Ajustes
 from .jsonatomico import escribir_json, leer_json
 from .proceso import salida
@@ -169,6 +169,7 @@ def _copiar_una(ajustes: Ajustes, almacen: Almacen, origen: Subida, destino: int
     try:
         _copiar_derivados(ajustes, origen, nuevo, video)
         copia = almacen.copiar_subida(origen, destino, nuevo, video, traductor_ids(origen.interview_id, nuevo))
+        miniaturas.copiar(ajustes, almacen, origen, copia)
     finally:
         if copia is None:  # nada a medias: ni ficheros sin fila ni entradas en los JSON
             borrado.limpiar_ficheros(ajustes, Subida(0, origen.usuario_id, nuevo, origen.persona,

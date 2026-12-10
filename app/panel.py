@@ -8,7 +8,9 @@ import os
 import re
 import shutil
 import tempfile
+import unicodedata
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
@@ -17,7 +19,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from .config import Ajustes
 from .proceso.audio import es_video
 from . import trozos
-from . import borrado, proyectos
+from . import borrado, miniaturas, proyectos
 from .subidas import Proyecto, Subida, Usuario, interview_id_interno
 from .usuarios import MIN_CONTRASENA
 
@@ -60,12 +62,37 @@ def _copiar(origen, destino: Path, limite: int) -> bool:
     return True
 
 
+ORDENES = ("az", "recientes")
+
+
+def _clave_nombre(texto: str) -> str:
+    """Orden alfabético sin distinguir mayúsculas ni acentos (Álvaro junto a Alba)."""
+    t = unicodedata.normalize("NFKD", texto.casefold())
+    return "".join(c for c in t if not unicodedata.combining(c))
+
+
+def filtrar_y_ordenar(subidas: list[Subida], buscar: str = "", orden: str = "az") -> list[Subida]:
+    """Las subidas cuyo nombre contiene ``buscar``, en orden A-Z (por defecto) o más recientes primero."""
+    aguja = _clave_nombre(buscar.strip())
+    elegidas = [s for s in subidas if aguja in _clave_nombre(s.persona)] if aguja else list(subidas)
+    if orden == "recientes":
+        return sorted(elegidas, key=lambda s: (s.creado, s.id), reverse=True)
+    return sorted(elegidas, key=lambda s: (_clave_nombre(s.persona), s.id))
+
+
+def url_miniatura(s: Subida) -> str | None:
+    """URL pública de la miniatura (la versión evita que el navegador enseñe la anterior)."""
+    if not s.miniatura:
+        return None
+    return f"/miniaturas/{quote(s.interview_id)}?v={quote(s.miniatura.split('.')[0][-8:])}"
+
+
 def _json_subida(s: Subida) -> dict:
     return {
         "id": s.id, "interview_id": s.interview_id, "persona": s.persona, "proyecto_id": s.proyecto_id,
         "estado": s.estado, "estado_texto": TEXTO_ESTADO.get(s.estado, s.estado),
         "error": s.error, "puede_reintentar": s.estado == "error", "puede_borrar": True,
-        "actualizado": s.actualizado,
+        "actualizado": s.actualizado, "creado": s.creado, "miniatura": url_miniatura(s),
     }
 
 
@@ -99,8 +126,14 @@ def crear_router(ajustes: Ajustes) -> APIRouter:
                      persona: str = "", idioma: str = "gl"):
         almacen = request.app.state.almacen
         actual = proyecto_activo(request, u)
+        buscar = request.query_params.get("buscar", "")[:120]
+        orden = request.query_params.get("orden", "az")
+        orden = orden if orden in ORDENES else "az"
+        todas = almacen.subidas_de(u.id, actual.id)
         return pagina(request, "panel.html", {
-            "usuario": u, "subidas": almacen.subidas_de(u.id, actual.id), "mascaras": almacen.mascaras(u.id),
+            "usuario": u, "subidas": filtrar_y_ordenar(todas, buscar, orden), "hay_subidas": bool(todas),
+            "buscar": buscar, "orden": orden, "url_miniatura": url_miniatura,
+            "mascaras": almacen.mascaras(u.id),
             "proyectos": almacen.proyectos_de(u.id), "proyecto_actual": actual,
             "viendo_demo": proyectos.ve_demo(request.session),
             "textos_estado": TEXTO_ESTADO, "error": error, "persona": persona, "idioma": idioma,
@@ -371,8 +404,103 @@ def crear_router(ajustes: Ajustes) -> APIRouter:
         proyecto = proyecto_pedido(request, u, pedido) if pedido is not None else proyecto_activo(request, u)
         if proyecto is None:
             return JSONResponse({"detail": "No existe ese proyecto"}, status_code=404)
-        return JSONResponse([_json_subida(s) for s in request.app.state.almacen.subidas_de(u.id, proyecto.id)],
-                            headers={"Cache-Control": "no-store"})
+        orden = request.query_params.get("orden", "az")
+        subidas = filtrar_y_ordenar(request.app.state.almacen.subidas_de(u.id, proyecto.id),
+                                    request.query_params.get("buscar", "")[:120],
+                                    orden if orden in ORDENES else "az")
+        return JSONResponse([_json_subida(s) for s in subidas], headers={"Cache-Control": "no-store"})
+
+    # --- Miniaturas ------------------------------------------------------
+
+    def subida_propia(request: Request, u: Usuario, subida_id: int) -> Subida:
+        """La subida, si es de la cuenta y de un proyecto; si no, 404 (igual que si no existiera)."""
+        s = request.app.state.almacen.subida_de(u.id, subida_id)
+        if s is None or s.proyecto_id is None:
+            raise HTTPException(404, "No existe esa subida")
+        return s
+
+    def pagina_miniatura(request: Request, u: Usuario, s: Subida, error: str | None = None,
+                         aviso: str | None = None, status: int = 200):
+        return pagina(request, "panel_miniatura.html", {
+            "usuario": u, "s": s, "miniatura": url_miniatura(s), "error": error, "aviso": aviso,
+            "max_mb": miniaturas.MAX_BYTES // (1024 * 1024),
+        }, status)
+
+    @router.get("/subidas/{subida_id}/miniatura")
+    async def miniatura_form(request: Request, subida_id: int, hecho: str = ""):
+        if not ajustes.secreto:
+            return apagado()
+        u = usuario_de(request)
+        if not u:
+            return a_entrar()
+        s = subida_propia(request, u, subida_id)
+        avisos = {"subida": "Miniatura guardada.", "capturada": "Fotograma guardado como miniatura.",
+                  "borrada": "Miniatura eliminada: se muestran las iniciales."}
+        return pagina_miniatura(request, u, s, aviso=avisos.get(hecho))
+
+    @router.post("/subidas/{subida_id}/miniatura")
+    async def miniatura_subir(request: Request, subida_id: int):
+        if not ajustes.secreto:
+            return apagado()
+        u = usuario_de(request)
+        if not u:
+            return a_entrar()
+        s = subida_propia(request, u, subida_id)
+        try:
+            declarado = int(request.headers.get("content-length", "0"))
+        except ValueError:
+            declarado = 0
+        if declarado > miniaturas.MAX_BYTES + TROZO:
+            return pagina_miniatura(request, u, s, f"La imagen pasa de {miniaturas.MAX_BYTES // (1024 * 1024)} MB", status=400)
+        form = await request.form()
+        archivo = form.get("imagen")
+        if archivo is None or isinstance(archivo, str):
+            return pagina_miniatura(request, u, s, "Elige una imagen", status=400)
+        datos = await archivo.read(miniaturas.MAX_BYTES + 1)
+        try:
+            await run_in_threadpool(miniaturas.guardar_imagen, ajustes, request.app.state.almacen, s, datos)
+        except miniaturas.ErrorMiniatura as exc:
+            return pagina_miniatura(request, u, s, str(exc), status=400)
+        except LookupError:
+            raise HTTPException(404, "No existe esa subida")
+        return RedirectResponse(f"/panel/subidas/{s.id}/miniatura?hecho=subida", status_code=303)
+
+    @router.post("/subidas/{subida_id}/miniatura/capturar")
+    async def miniatura_capturar(request: Request, subida_id: int):
+        if not ajustes.secreto:
+            return apagado()
+        u = usuario_de(request)
+        if not u:
+            return a_entrar()
+        s = subida_propia(request, u, subida_id)
+        form = await request.form()
+        try:
+            segundo = float(str(form.get("segundo", "0")).replace(",", ".") or 0)
+        except ValueError:
+            return pagina_miniatura(request, u, s, "Escribe el segundo con números", status=400)
+        if segundo != segundo:  # NaN
+            return pagina_miniatura(request, u, s, "Escribe el segundo con números", status=400)
+        try:
+            await run_in_threadpool(miniaturas.capturar_fotograma, ajustes, request.app.state.almacen, s, segundo)
+        except miniaturas.ErrorMiniatura as exc:
+            return pagina_miniatura(request, u, s, str(exc), status=400)
+        except LookupError:
+            raise HTTPException(404, "No existe esa subida")
+        return RedirectResponse(f"/panel/subidas/{s.id}/miniatura?hecho=capturada", status_code=303)
+
+    @router.post("/subidas/{subida_id}/miniatura/borrar")
+    async def miniatura_borrar(request: Request, subida_id: int):
+        if not ajustes.secreto:
+            return apagado()
+        u = usuario_de(request)
+        if not u:
+            return a_entrar()
+        s = subida_propia(request, u, subida_id)
+        try:
+            await run_in_threadpool(miniaturas.borrar, ajustes, request.app.state.almacen, s)
+        except LookupError:
+            raise HTTPException(404, "No existe esa subida")
+        return RedirectResponse(f"/panel/subidas/{s.id}/miniatura?hecho=borrada", status_code=303)
 
     @router.post("/subir")
     async def subir(request: Request):

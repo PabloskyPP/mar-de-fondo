@@ -1,7 +1,7 @@
 /* Mar de Fondo · estilos
    Todos los colores, tipos y medidas salen de las variables de :root.
-   Base sobria (papel claro, azul oscuro de acción) y la identidad naranja
-   (Pantone 165 C) y azul (Pantone 278 C) en el acceso y la barra de proyectos. Sobre ellos el
+   Base sobria (papel claro, azul oscuro de acción), fondo hueso en el acceso y la identidad naranja
+   (Pantone 165 C) y azul (Pantone 278 C) en la barra de proyectos. Sobre ellos el
    texto va en azul marino (--azul-enlace): 4,5:1 sobre el naranja y 6,3:1 sobre el 278 C (WCAG AA). */
 
 :root {
@@ -520,7 +520,7 @@ input[type="text"]:focus, input[type="email"]:focus, input[type="password"]:focu
 .aviso-error { border-left-color: var(--rojo); background: #fdecea; border-color: #e0a59f; }
 
 /* ---------- Pantallas de acceso ---------- */
-body.acceso { background: var(--naranja); color: var(--negro); }
+body.acceso { background: var(--hueso); color: var(--negro); }
 .acceso-marco { min-height: 100vh; display: flex; flex-direction: column; }
 .acceso-cabecera { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espacio-3); padding: var(--espacio-4) 1.25rem; }
 .acceso-cabecera .marca { color: var(--negro); }
@@ -562,7 +562,7 @@ body.acceso { background: var(--naranja); color: var(--negro); }
 /* Modo accesible en las piezas nuevas */
 html.accesible .boton-acceso { background: #0b3d91; border-color: #000; }
 html.accesible .acceso-titulo { color: #000; }
-html.accesible body.acceso { background: #ffb38a; }
+html.accesible body.acceso { background: #fffdf7; }
 html.accesible .acceso-form input { border-width: 2px; }
 html.accesible .pestanas a[aria-current="page"] { text-decoration: underline; border-bottom-width: 5px; }
 html.accesible .lateral-nav a[aria-current="page"] { text-decoration: underline; border-left-width: 6px; }
