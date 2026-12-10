@@ -58,7 +58,9 @@
     var f = entrada.files && entrada.files[0];
     if (previa.src) URL.revokeObjectURL(previa.src);
     if (!f || !/^image\/(jpeg|png|webp)$/.test(f.type)) { previa.hidden = true; return; }
-    previa.src = URL.createObjectURL(f);
+    var url = URL.createObjectURL(f);
+    if (url.indexOf("blob:") !== 0) { previa.hidden = true; return; }
+    previa.src = url;
     previa.hidden = false;
   });
 })();
