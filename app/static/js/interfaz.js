@@ -197,13 +197,15 @@
         var ini = img.getAttribute("data-iniciales");
         if (ini) {
           var span = document.createElement("span");
-          span.className = "retrato";
+          span.className = img.getAttribute("data-clase") || "retrato";
           span.setAttribute("aria-hidden", "true");
           span.textContent = ini;
           img.replaceWith(span);
         } else {
           img.hidden = true;
         }
+        var aviso = img.getAttribute("data-error-id") && document.getElementById(img.getAttribute("data-error-id"));
+        if (aviso) aviso.hidden = false;
       }
       if (img.complete && img.naturalWidth === 0 && img.getAttribute("src")) cambiar();
       else img.addEventListener("error", cambiar);

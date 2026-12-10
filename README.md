@@ -442,18 +442,21 @@ subidas previas quedan sin miniatura y muestran las iniciales.
 ### Mejoras de interfaz
 
 - **Registro web:** `MDF_REGISTRO_WEB` vale `true` por defecto; pon `false` para cerrarlo.
-- **Miniaturas:** en `/panel/subidas/{id}/miniatura` se sube una imagen (JPEG, PNG o WebP, con
-  vista previa), se captura un fotograma del vídeo en un segundo dado (requiere ffmpeg), se
-  reemplaza o se borra. Se sirven por `/miniaturas/{id}` solo al propietario; nunca se exponen
+- **Miniaturas:** se puede elegir al subir el vídeo (campo opcional «Miniatura») o después en
+  `/panel/subidas/{id}/miniatura`: subir una imagen (JPEG, PNG o WebP, con vista previa local),
+  capturar un fotograma del vídeo (requiere ffmpeg; primero se previsualiza y luego se confirma con
+  «Usar este fotograma»), reemplazarla o borrarla. Sin miniatura, las tarjetas muestran las iniciales. Se sirven por `/miniaturas/{id}` solo al propietario; nunca se exponen
   rutas locales.
 - **Orden y búsqueda:** Vídeos ordena A-Z por defecto («Ordenar»: A-Z o más recientes); Subidas
   añade «Buscar por nombre» y «Ordenar».
 - **Tolerancia semántica:** control 0–1 (parámetro `tol`); 0 exige coincidencia literal y 1 admite
   resultados solo por significado.
 - **Sugerencias de búsquedas:** al menos tres por proyecto, calculadas a partir de los capítulos,
-  guardadas en caché y recalculadas al cambiar el contenido. Al pulsarlas rellenan el buscador.
+  guardadas en caché y recalculadas al cambiar el contenido indexado (procesar, borrar, mover,
+  copiar y cualquier reconstrucción del índice, también la de la migración). Al pulsarlas rellenan el buscador.
 - **Recopilación:** tras buscar se muestra una portada («Fragmentos de vídeos hablando sobre…»,
-  nº de fragmentos y vídeos y duración total) y se reproduce la secuencia sola; se puede
+  nº de fragmentos —cada corte cuenta aunque varios se reproduzcan seguidos en un mismo tramo—,
+  nº de vídeos y duración total) y se reproduce la secuencia sola; se puede
   minimizar y restaurar sin cortar el vídeo. Si el navegador bloquea la reproducción automática,
   aparece un botón «Reproducir».
 - **Compartir:** al invitar se elige el rol *editor* o *espectador*.

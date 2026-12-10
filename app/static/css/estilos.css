@@ -603,3 +603,7 @@ html.accesible .ficha-marca input { opacity: 1; border-color: #000; }
 .recopilacion.minimizada #lista-anterior, .recopilacion.minimizada .mensaje-player { display: none; }
 @media (prefers-reduced-motion: no-preference) { .intro-caja { animation: aparecer 0.4s ease-out; } }
 @keyframes aparecer { from { opacity: 0; transform: translateY(0.5rem); } to { opacity: 1; transform: none; } }
+.corte-retrato { width: 8rem; height: auto; aspect-ratio: 16 / 9; font-size: 1.6rem; }
+.miniatura-previa { background: #f3efe2; }
+.fotograma-previa { margin-top: 1rem; }
+@media (max-width: 40rem) { .corte-retrato { width: 100%; max-width: 12rem; } }

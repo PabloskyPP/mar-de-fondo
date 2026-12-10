@@ -18,6 +18,7 @@ import numpy as np
 from .busqueda import DIMENSION, ErrorBusqueda
 from .config import Ajustes
 from .jsonatomico import escribir_json
+from . import sugerencias
 from .proceso.audio import ErrorProceso
 from .proceso.openrouter import post_openrouter
 from .subidas import Almacen
@@ -103,6 +104,14 @@ def reconstruir_indice(ajustes: Ajustes, almacen: Almacen, proyecto_id: int) -> 
     Cada proyecto tiene su índice y su mapa: una consulta en un proyecto nunca recorre vectores
     de otro, y mover, copiar, borrar o añadir una entrevista solo cambia los proyectos implicados.
     """
+    try:
+        _reconstruir(ajustes, almacen, proyecto_id)
+    finally:
+        # Aunque falle (p. ej. sin FAISS), el contenido del proyecto cambió: las sugerencias caducan.
+        sugerencias.marcar_cambio()
+
+
+def _reconstruir(ajustes: Ajustes, almacen: Almacen, proyecto_id: int) -> None:
     import faiss
 
     carpeta = carpeta_indice(ajustes, proyecto_id)

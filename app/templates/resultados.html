@@ -162,7 +162,7 @@
       {% for b in c.banderas %}<span class="etiqueta etiqueta-aviso" data-i18n="res.revisar" data-i18n-args='{{ {"b": b} | tojson }}'>Revisar: {{ b }}</span>{% endfor %}
       <span class="etiqueta etiqueta-activo" hidden data-i18n="res.reproduciendo">Reproduciendo</span>
     </p>
-    {% if miniaturas.get(c.interview_id) %}<img class="miniatura corte-miniatura" src="{{ miniaturas[c.interview_id] }}" alt="" loading="lazy">{% endif %}
+    {% if miniaturas.get(c.interview_id) %}<img class="miniatura corte-miniatura" src="{{ miniaturas[c.interview_id] }}" alt="" loading="lazy" data-iniciales="{{ c.persona | iniciales }}" data-clase="retrato corte-miniatura corte-retrato">{% else %}<span class="retrato corte-miniatura corte-retrato" aria-hidden="true">{{ c.persona | iniciales }}</span>{% endif %}
     <h2 lang="gl">{{ c.titulo }}</h2>
     <p class="corte-meta">
       <span>{{ c.persona }}</span>

@@ -259,13 +259,26 @@ if (typeof module !== "undefined") module.exports = { planTrozos: planTrozos, cl
 
   function terminar() {
     texto.textContent = "Comprobando el vídeo…";
-    return pedir("/panel/subidas/" + estado.token + "/terminar", { method: "POST" }).then(function () {
+    var imagen = form.elements.miniatura && form.elements.miniatura.files[0];
+    return pedir("/panel/subidas/" + estado.token + "/terminar", { method: "POST" }).then(function (d) {
       estado = null;
       form.reset();
       barra.hidden = true;
       texto.textContent = "Subido. Se procesará solo; verás el avance en la lista.";
       reintentar.hidden = true;
-      actualizar();
+      return (imagen && d && d.id ? subirMiniatura(d.id, imagen) : Promise.resolve()).then(actualizar);
+    });
+  }
+
+  // La miniatura elegida en el formulario se guarda en cuanto existe la subida. Si falla, el
+  // vídeo ya está subido: se avisa y se puede poner después desde «Miniatura».
+  function subirMiniatura(id, imagen) {
+    var datos = new FormData();
+    datos.append("imagen", imagen);
+    return fetch("/panel/subidas/" + encodeURIComponent(id) + "/miniatura", {
+      method: "POST", body: datos, credentials: "same-origin",
+    }).then(function (r) { return r.ok; }, function () { return false; }).then(function (ok) {
+      if (!ok) texto.textContent = "Subido, pero la miniatura no se guardó: ponla desde «Miniatura».";
     });
   }
 
