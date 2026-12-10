@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block titulo %}Miniatura{% endblock %}
+
+{% block contenido %}
+<p><a href="/panel" data-i18n="mini.volver">Volver a Subidas</a></p>
+<h1><span data-i18n="mini.h1">Miniatura de</span> «{{ s.persona }}»</h1>
+
+{% if error %}<p class="aviso-datos panel-error" role="alert">{{ error }}</p>{% endif %}
+{% if aviso %}<p class="aviso-vivo" role="status">{{ aviso }}</p>{% endif %}
+
+<section class="bloque miniatura-editor">
+  <h2 data-i18n="mini.actual">Miniatura actual</h2>
+  {% if miniatura %}
+  <img class="miniatura-grande" src="{{ miniatura }}" alt="Miniatura de {{ s.persona }}">
+  <form method="post" action="/panel/subidas/{{ s.id }}/miniatura/borrar" onsubmit="return confirm('¿Eliminar la miniatura?')">
+    <button class="boton" type="submit" data-i18n="mini.borrar">Eliminar miniatura</button>
+  </form>
+  {% else %}
+  <span class="retrato miniatura-grande" aria-hidden="true">{{ s.persona[:1] | upper }}</span>
+  <p class="contador" data-i18n="mini.sin">Sin miniatura: se muestran las iniciales.</p>
+  {% endif %}
+</section>
+
+<section class="bloque">
+  <h2 data-i18n="mini.subir">Subir una imagen</h2>
+  <form method="post" action="/panel/subidas/{{ s.id }}/miniatura" enctype="multipart/form-data" class="filtros">
+    <div class="campo">
+      <label for="mini-imagen"><span data-i18n="mini.imagen">Imagen (JPEG, PNG o WebP)</span> · máx. {{ max_mb }} MB</label>
+      <input id="mini-imagen" name="imagen" type="file" accept="image/jpeg,image/png,image/webp" required>
+    </div>
+    <img id="mini-previa" class="miniatura-grande" alt="Vista previa" hidden>
+    <button class="boton" type="submit" data-i18n="mini.guardar">{{ 'Sustituir' if miniatura else 'Guardar' }}</button>
+  </form>
+</section>
+
+{% if s.estado == 'categorizado' or s.video %}
+<section class="bloque">
+  <h2 data-i18n="mini.capturar_h">Capturar un fotograma del vídeo</h2>
+  <form method="post" action="/panel/subidas/{{ s.id }}/miniatura/capturar" class="filtros">
+    <div class="campo">
+      <label for="mini-segundo" data-i18n="mini.segundo">Segundo del vídeo</label>
+      <input id="mini-segundo" name="segundo" type="number" min="0" step="0.5" value="5" required>
+    </div>
+    <button class="boton" type="submit" data-i18n="mini.capturar">Capturar fotograma</button>
+  </form>
+</section>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  "use strict";
+  var entrada = document.getElementById("mini-imagen");
+  var previa = document.getElementById("mini-previa");
+  if (!entrada || !previa || !window.URL) return;
+  entrada.addEventListener("change", function () {
+    var f = entrada.files && entrada.files[0];
+    if (previa.src) URL.revokeObjectURL(previa.src);
+    if (!f || !/^image\/(jpeg|png|webp)$/.test(f.type)) { previa.hidden = true; return; }
+    previa.src = URL.createObjectURL(f);
+    previa.hidden = false;
+  });
+})();
+</script>
+{% endblock %}

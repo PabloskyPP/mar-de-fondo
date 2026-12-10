@@ -424,7 +424,7 @@ y las tablas se crean solas al abrir una base ya existente.
 | Tabla | Qué guarda |
 |---|---|
 | `usuarios` | Cuentas, contraseña con hash y claves cifradas. |
-| `subidas` | Una fila por vídeo: persona, idioma, estado y error. |
+| `subidas` | Una fila por vídeo: persona, idioma, estado, error y `miniatura` (nombre del fichero en `subidas/miniaturas/`, o vacío). |
 | `transcripciones` | Una por subida: idioma, duración, texto completo y la respuesta de Scribe tal cual (`scribe`). |
 | `frases` | La transcripción dividida en frases con su inicio y fin en segundos. |
 | `capitulos` | Los capítulos: título, resumen, tiempos, texto y el registro entero (`datos`, JSON). |
@@ -435,6 +435,28 @@ sqlite3 datos/subidas/subidas.db \
   "select s.persona, f.inicio, f.texto from frases f join subidas s on s.id = f.subida_id
    where f.texto like '%palillo%' order by f.subida_id, f.n;"
 ```
+
+La columna `subidas.miniatura` se añade sola (`ALTER TABLE`) al abrir una base antigua; las
+subidas previas quedan sin miniatura y muestran las iniciales.
+
+### Mejoras de interfaz
+
+- **Registro web:** `MDF_REGISTRO_WEB` vale `true` por defecto; pon `false` para cerrarlo.
+- **Miniaturas:** en `/panel/subidas/{id}/miniatura` se sube una imagen (JPEG, PNG o WebP, con
+  vista previa), se captura un fotograma del vídeo en un segundo dado (requiere ffmpeg), se
+  reemplaza o se borra. Se sirven por `/miniaturas/{id}` solo al propietario; nunca se exponen
+  rutas locales.
+- **Orden y búsqueda:** Vídeos ordena A-Z por defecto («Ordenar»: A-Z o más recientes); Subidas
+  añade «Buscar por nombre» y «Ordenar».
+- **Tolerancia semántica:** control 0–1 (parámetro `tol`); 0 exige coincidencia literal y 1 admite
+  resultados solo por significado.
+- **Sugerencias de búsquedas:** al menos tres por proyecto, calculadas a partir de los capítulos,
+  guardadas en caché y recalculadas al cambiar el contenido. Al pulsarlas rellenan el buscador.
+- **Recopilación:** tras buscar se muestra una portada («Fragmentos de vídeos hablando sobre…»,
+  nº de fragmentos y vídeos y duración total) y se reproduce la secuencia sola; se puede
+  minimizar y restaurar sin cortar el vídeo. Si el navegador bloquea la reproducción automática,
+  aparece un botón «Reproducir».
+- **Compartir:** al invitar se elige el rol *editor* o *espectador*.
 
 ### Formato de la petición a ElevenLabs
 

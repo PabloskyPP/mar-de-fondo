@@ -14,7 +14,9 @@
            placeholder="Busca un tema, un lugar o una pregunta, en gallego o castellano"
            data-i18n-attr="placeholder:buscar.placeholder">
     <button type="submit" data-i18n="buscar.label">Buscar en el archivo</button>
+    {% include "_tolerancia.html" %}
   </form>
+  {% include "_sugerencias.html" %}
 
   {% if buscador_listo %}
   <p class="nota-buscador">

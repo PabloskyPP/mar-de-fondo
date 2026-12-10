@@ -567,3 +567,39 @@ html.accesible .acceso-form input { border-width: 2px; }
 html.accesible .pestanas a[aria-current="page"] { text-decoration: underline; border-bottom-width: 5px; }
 html.accesible .lateral-nav a[aria-current="page"] { text-decoration: underline; border-left-width: 6px; }
 html.accesible .ficha-marca input { opacity: 1; border-color: #000; }
+
+/* ---------- Tolerancia semántica y sugerencias ---------- */
+.tolerancia { display: flex; flex-direction: column; gap: 0.15rem; flex: 0 1 15rem; font-size: 0.9rem; }
+.tolerancia label { color: var(--tinta-suave); }
+.tolerancia-control { display: flex; align-items: center; gap: 0.5rem; }
+.tolerancia-control input[type="range"] { flex: 1 1 auto; accent-color: var(--mar); min-height: 1.5rem; }
+.tolerancia-control output { min-width: 2.2rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tolerancia-ayuda { margin: 0; font-size: 0.8rem; color: var(--tinta-suave); }
+.sugerencias { margin: 0.75rem 0 1rem; }
+.sugerencias-titulo { margin: 0 0 0.4rem; font-weight: 600; }
+.sugerencias-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.45rem; }
+.sugerencia { font: inherit; padding: 0.35rem 0.8rem; border: 1px solid var(--linea); border-radius: 999px; background: var(--superficie); color: var(--mar); cursor: pointer; }
+.sugerencia:hover, .sugerencia:focus-visible { border-color: var(--mar); }
+
+/* ---------- Miniaturas ---------- */
+.miniatura { flex: none; width: 5.5rem; aspect-ratio: 16 / 9; object-fit: cover; border-radius: var(--radio); background: var(--linea); }
+.corte-miniatura { float: right; width: 8rem; margin: 0 0 0.5rem 1rem; }
+.miniatura-mini { width: 3.5rem; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 3px; vertical-align: middle; margin-right: 0.4rem; }
+.retrato-mini { display: inline-grid; width: 2rem; height: 2rem; font-size: 0.9rem; vertical-align: middle; margin-right: 0.4rem; }
+.celda-miniatura { white-space: nowrap; }
+.miniatura-grande { display: block; width: min(20rem, 100%); height: auto; aspect-ratio: 16 / 9; object-fit: cover; margin: 0.5rem 0 1rem; font-size: 3rem; }
+@media (max-width: 40rem) { .corte-miniatura { float: none; display: block; width: 100%; margin: 0 0 0.6rem; } }
+
+/* ---------- Composición tras una búsqueda ---------- */
+.intro-composicion { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 1.5rem; background: #fff; }
+.intro-composicion[hidden] { display: none; }
+.intro-caja { max-width: 40rem; text-align: center; }
+.intro-caja h2 { font: 600 clamp(1.5rem, 4vw, 2.4rem)/1.2 var(--serif); margin: 0 0 1rem; }
+.intro-datos { font-size: 1.1rem; color: var(--tinta-suave); font-variant-numeric: tabular-nums; }
+.intro-botones { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.6rem; margin-top: 1.25rem; }
+.recopilacion.expandida { position: fixed; inset: 1rem; z-index: 55; margin: 0; overflow: auto; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.55); }
+.recopilacion.minimizada { position: fixed; inset: auto 1rem 1rem auto; z-index: 55; width: min(22rem, calc(100vw - 2rem)); margin: 0; grid-template-columns: 1fr; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35); }
+.recopilacion.minimizada .rec-titulo, .recopilacion.minimizada .rec-intervalo, .recopilacion.minimizada #lista-abrir,
+.recopilacion.minimizada #lista-anterior, .recopilacion.minimizada .mensaje-player { display: none; }
+@media (prefers-reduced-motion: no-preference) { .intro-caja { animation: aparecer 0.4s ease-out; } }
+@keyframes aparecer { from { opacity: 0; transform: translateY(0.5rem); } to { opacity: 1; transform: none; } }

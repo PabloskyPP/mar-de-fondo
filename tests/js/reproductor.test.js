@@ -241,6 +241,77 @@ test("cerrar el reproductor detiene todo", async () => {
 });
 
 
+const INTRO = `
+<section id="intro-composicion" hidden>
+  <p id="intro-bloqueada" hidden></p>
+  <button id="intro-reproducir" hidden></button><button id="intro-saltar"></button>
+</section>`;
+
+// La portada y el botón de minimizar se añaden tras el arranque automático del script,
+// para que solo los vea la instancia de la prueba.
+async function montarIntro() {
+  const m = montar(HTML_LISTA);
+  await hasta(() => m.doc.readyState === "complete");
+  await esperar(5);
+  const minimizar = m.doc.createElement("button");
+  minimizar.id = "lista-minimizar";
+  m.doc.getElementById("lista-cerrar").before(minimizar);
+  m.doc.body.insertAdjacentHTML("beforeend", INTRO);
+  return m;
+}
+
+test("tras una búsqueda se enseña la portada y luego empieza sola la recopilación", async () => {
+  const { doc, video, api } = await montarIntro();
+  const lista = api.iniciarLista(doc, { esperaIntro: 30 });
+  assert.equal(doc.getElementById("intro-composicion").hidden, false);
+  assert.equal(doc.getElementById("recopilacion").hidden, true);
+  await hasta(() => !video.paused);
+  assert.equal(doc.getElementById("intro-composicion").hidden, true);
+  assert.ok(doc.getElementById("recopilacion").classList.contains("expandida"));
+  assert.equal(lista.estado().indice, 0);
+});
+
+test("minimizar y restaurar no interrumpe la reproducción", async () => {
+  const { doc, video, api } = await montarIntro();
+  const lista = api.iniciarLista(doc, { esperaIntro: 0 });
+  await hasta(() => !video.paused);
+  const boton = doc.getElementById("lista-minimizar");
+  boton.click();
+  assert.ok(lista.estado().minimizada);
+  assert.equal(boton.getAttribute("aria-pressed"), "true");
+  const t = video.currentTime;
+  await esperar(60);
+  assert.equal(video.paused, false);
+  assert.ok(video.currentTime > t, "sigue avanzando minimizado");
+  boton.click();
+  assert.equal(lista.estado().minimizada, false);
+  assert.equal(video.paused, false);
+});
+
+test("si el navegador bloquea el autoplay, la portada ofrece un botón para reproducir", async () => {
+  const { doc, video, api } = await montarIntro();
+  const original = video.play;
+  video.play = () => { const e = new Error("bloqueado"); e.name = "NotAllowedError"; return Promise.reject(e); };
+  api.iniciarLista(doc, { esperaIntro: 0 });
+  await hasta(() => !doc.getElementById("intro-reproducir").hidden);
+  assert.equal(doc.getElementById("intro-composicion").hidden, false);
+  assert.equal(doc.getElementById("intro-bloqueada").hidden, false);
+  video.play = original;
+  doc.getElementById("intro-reproducir").click();
+  assert.equal(doc.getElementById("intro-composicion").hidden, true);
+  await hasta(() => !video.paused);
+});
+
+test("«Ver la lista de resultados» cancela el arranque automático", async () => {
+  const { doc, video, api } = await montarIntro();
+  api.iniciarLista(doc, { esperaIntro: 50 });
+  doc.getElementById("intro-saltar").click();
+  await esperar(120);
+  assert.equal(doc.getElementById("intro-composicion").hidden, true);
+  assert.equal(doc.getElementById("recopilacion").hidden, true);
+  assert.ok(video.paused);
+});
+
 // ---------------------------------------------------------------- capítulos e intervenciones reales
 
 const HTML_REAL = (duracion = "447.04") => `
