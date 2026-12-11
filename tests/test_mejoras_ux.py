@@ -304,6 +304,9 @@ def test_inicio_ensena_sugerencias_de_la_demo(cliente):
     assert "Sugerencias de búsquedas:" in html
     assert len(re.findall(r'data-sugerencia="', html)) >= sug.MIN_SUGERENCIAS
     assert 'name="tol"' in html and 'type="range"' in html
+    assert html.index("Tolerancia semántica") < html.index('name="tol"')
+    assert html.index('name="tol"') < html.index("Coincidencia literal") < html.index("Semántica amplia")
+    assert "0: solo fragmentos que contienen literalmente tus palabras" not in html
 
 
 def test_sin_contenido_se_explica(tmp_path):
@@ -313,6 +316,8 @@ def test_sin_contenido_se_explica(tmp_path):
         u = alm.autenticar("agus@example.org", "contrasena-larga")
         c.post("/panel/proyecto", data={"proyecto": alm.proyecto_inicial(u.id).id, "volver": "/"})
         html = c.get("/").text
+        assert 'class="buscador buscador-proyecto"' in html
+        assert "Coincidencia literal" in html and "Semántica amplia" in html
         assert "Sugerencias de búsquedas:" in html
         if 'data-sugerencia="' not in html:
             assert "no hay contenido suficiente" in html
