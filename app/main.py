@@ -63,6 +63,12 @@ RUTAS_VOLVER_PERMITIDAS = {"/", "/resultados", "/catalogo"}
 # Utilidades de URL
 # ---------------------------------------------------------------------------
 
+def iniciales(persona: str) -> str:
+    """Hasta dos iniciales del nombre (lo que se ve cuando no hay miniatura)."""
+    partes = (persona or "").split()
+    return "".join(p[0] for p in partes[:2]).upper() or "?"
+
+
 def ancla_corte(clip_id: str) -> str:
     return "corte-" + re.sub(r"[^A-Za-z0-9_-]", "-", clip_id)
 
@@ -182,7 +188,8 @@ def _plan_para_navegador(
         "omitidos": list(plan.omitidos),
         "composicion": {
             # Lo que se reproduce seguido: solo los fragmentos con vídeo disponible.
-            "n_fragmentos": len(reproducibles),
+            # Cada corte cuenta: un tramo puede agrupar varios cortes seguidos (``clip_ids``).
+            "n_fragmentos": sum(len(t["clip_ids"]) for t in reproducibles),
             "n_videos": len({t["interview_id"] for t in reproducibles}),
             "duracion": round(sum(max(0.0, t["fin"] - t["inicio"]) for t in reproducibles), 2),
         },
@@ -424,6 +431,7 @@ def crear_app(
     env.filters["duracion"] = formatear_duracion
     env.filters["fecha"] = formatear_fecha
     env.filters["extracto"] = extracto
+    env.filters["iniciales"] = iniciales
     env.globals.update(
         url_resultados=url_resultados,
         url_entrevista=url_entrevista,

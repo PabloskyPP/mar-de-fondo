@@ -55,6 +55,11 @@
         <option value="es" {% if idioma == 'es' %}selected{% endif %}>Castellano</option>
       </select>
     </div>
+    <div class="campo">
+      <label for="subida-miniatura"><span data-i18n="pan.miniatura_opcional">Miniatura (opcional: JPEG, PNG o WebP)</span></label>
+      <input id="subida-miniatura" name="miniatura" type="file" accept="image/jpeg,image/png,image/webp" data-previa="subida-miniatura-previa">
+      <canvas id="subida-miniatura-previa" class="miniatura-grande miniatura-previa" role="img" aria-label="Vista previa de la miniatura" hidden></canvas>
+    </div>
     <input type="hidden" name="proyecto_id" value="{{ proyecto_actual.id }}">
     <button id="subida-enviar" class="boton" type="submit">Subir</button>
   </form>
@@ -119,4 +124,4 @@
 </section>
 {% endblock %}
 
-{% block scripts %}<script src="/static/js/panel.js"></script>{% endblock %}
+{% block scripts %}<script src="/static/js/miniatura_previa.js"></script><script src="/static/js/panel.js"></script>{% endblock %}

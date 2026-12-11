@@ -71,8 +71,8 @@ def _fijar(ajustes: Ajustes, almacen: Almacen, subida: Subida, nombre: str | Non
         quitar_fichero(ajustes, anterior)
 
 
-def guardar_imagen(ajustes: Ajustes, almacen: Almacen, subida: Subida, datos: bytes) -> str:
-    """Valida la imagen (JPEG, PNG o WebP, hasta ``MAX_BYTES``) y la pone de miniatura."""
+def validar_imagen(datos: bytes) -> str:
+    """Extensión de una imagen válida (JPEG, PNG o WebP, hasta ``MAX_BYTES``); si no, ErrorMiniatura."""
     if not datos:
         raise ErrorMiniatura("Elige una imagen")
     if len(datos) > MAX_BYTES:
@@ -80,6 +80,12 @@ def guardar_imagen(ajustes: Ajustes, almacen: Almacen, subida: Subida, datos: by
     ext = tipo_imagen(datos)
     if ext is None:
         raise ErrorMiniatura("La imagen debe ser JPEG, PNG o WebP")
+    return ext
+
+
+def guardar_imagen(ajustes: Ajustes, almacen: Almacen, subida: Subida, datos: bytes) -> str:
+    """Valida la imagen y la pone de miniatura."""
+    ext = validar_imagen(datos)
     carpeta(ajustes).mkdir(parents=True, exist_ok=True)
     nombre = _nombre_nuevo(subida.id, ext)
     destino = carpeta(ajustes) / nombre
@@ -90,8 +96,8 @@ def guardar_imagen(ajustes: Ajustes, almacen: Almacen, subida: Subida, datos: by
     return nombre
 
 
-def capturar_fotograma(ajustes: Ajustes, almacen: Almacen, subida: Subida, segundo: float) -> str:
-    """Extrae con ffmpeg el fotograma del segundo indicado y lo pone de miniatura."""
+def extraer_fotograma(ajustes: Ajustes, subida: Subida, segundo: float) -> bytes:
+    """JPEG del fotograma del segundo indicado (sin guardarlo: sirve de vista previa)."""
     if not (0 <= segundo < 24 * 3600):
         raise ErrorMiniatura("El segundo debe estar entre 0 y 24 horas")
     video = ajustes.subidas_ruta / "videos" / subida.video
@@ -108,7 +114,12 @@ def capturar_fotograma(ajustes: Ajustes, almacen: Almacen, subida: Subida, segun
             raise ErrorMiniatura("No se pudo ejecutar ffmpeg") from exc
         if r.returncode != 0 or not salida.is_file() or salida.stat().st_size == 0:
             raise ErrorMiniatura("No hay fotograma en ese segundo: prueba con uno anterior")
-        return guardar_imagen(ajustes, almacen, subida, salida.read_bytes())
+        return salida.read_bytes()
+
+
+def capturar_fotograma(ajustes: Ajustes, almacen: Almacen, subida: Subida, segundo: float) -> str:
+    """Extrae con ffmpeg el fotograma del segundo indicado y lo pone de miniatura."""
+    return guardar_imagen(ajustes, almacen, subida, extraer_fotograma(ajustes, subida, segundo))
 
 
 def borrar(ajustes: Ajustes, almacen: Almacen, subida: Subida) -> None:

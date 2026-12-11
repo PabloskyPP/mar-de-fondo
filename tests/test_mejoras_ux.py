@@ -12,7 +12,7 @@ from app import busqueda as bq
 from app import miniaturas, sugerencias as sug
 from app.catalogo import ordenar_entrevistas
 from app.subidas import Almacen
-from tests.conftest import cliente_con_cuenta, entrar, hacer_cliente
+from tests.conftest import cliente_con_cuenta, entrar, hacer_cliente, requiere_ffmpeg
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
 JPG = b"\xff\xd8\xff\xe0" + b"\x00" * 64
@@ -321,3 +321,136 @@ def test_sin_contenido_se_explica(tmp_path):
         assert "Sugerencias de búsquedas:" in html
         if 'data-sugerencia="' not in html:
             assert "no hay contenido suficiente" in html
+
+
+# ---------------------------------------------------------------- revisión del PR
+
+def test_composicion_cuenta_cada_corte_de_un_tramo():
+    """Varios cortes agrupados en un mismo tramo cuentan como fragmentos distintos."""
+    from types import SimpleNamespace
+
+    from app.main import _plan_para_navegador
+    from app.reproduccion import Plan, Tramo
+
+    def corte(cid, iid, ini, fin):
+        return SimpleNamespace(clip_id=cid, interview_id=iid, inicio=ini, fin=fin, persona=iid, titulo=cid)
+
+    cortes = [corte("a1", "A", 0, 10), corte("a2", "A", 9, 20), corte("a3", "A", 19, 30),
+              corte("b1", "B", 5, 15), corte("c1", "C", 0, 4)]
+    plan = Plan(tramos=(Tramo("A", 0, 30, ("a1", "a2", "a3")), Tramo("B", 5, 15, ("b1",)),
+                        Tramo("C", 0, 4, ("c1",))),
+                omitidos=(), duracion_cortes=46, duracion_total=44)
+    catalogo = SimpleNamespace(
+        todas=lambda: [SimpleNamespace(interview_id=i) for i in "ABC"],
+        estado_video=lambda i: SimpleNamespace(disponible=i != "C"))  # C sin vídeo: no se reproduce
+    comp = _plan_para_navegador(plan, SimpleNamespace(cortes=cortes), catalogo)["composicion"]
+    assert comp == {"n_fragmentos": 4, "n_videos": 2, "duracion": 40}
+
+
+def test_tarjetas_de_resultados_sin_miniatura_ensenan_iniciales(cliente):
+    html = cliente.get("/resultados").text
+    assert html.count('class="corte"') == html.count("corte-retrato")
+    assert 'class="retrato corte-miniatura corte-retrato" aria-hidden="true">' in html
+
+
+def test_subir_video_con_miniatura_no_valida_se_rechaza_antes(tmp_path):
+    with cliente_con_cuenta(tmp_path) as c:
+        entrar(c)
+        alm = c.app.state.almacen
+        u = alm.autenticar("agus@example.org", "contrasena-larga")
+        p = alm.proyecto_inicial(u.id)
+        assert 'name="miniatura"' in c.get("/panel").text
+        c.post("/panel/claves", data={"elevenlabs": "sk_eleven_1234ABCD", "openrouter": "sk-or-v1-abcdWXYZ"})
+        r = c.post("/panel/subir", data={"persona": "Ana", "idioma": "gl", "proyecto_id": str(p.id)},
+                   files={"video": ("a.mp4", b"no es video", "video/mp4"),
+                          "miniatura": ("x.svg", b"<svg/>", "image/svg+xml")})
+        assert r.status_code == 400 and "Miniatura: La imagen debe ser JPEG, PNG o WebP" in r.text
+        assert alm.subidas_de(u.id, p.id) == []
+        assert not list((tmp_path / "subidas" / "videos").glob("*.mp4"))
+
+
+@requiere_ffmpeg
+def test_subir_video_con_miniatura(tmp_path, video_corto):
+    with cliente_con_cuenta(tmp_path) as c:
+        entrar(c)
+        alm = c.app.state.almacen
+        u = alm.autenticar("agus@example.org", "contrasena-larga")
+        p = alm.proyecto_inicial(u.id)
+        c.post("/panel/claves", data={"elevenlabs": "sk_eleven_1234ABCD", "openrouter": "sk-or-v1-abcdWXYZ"})
+        r = c.post("/panel/subir", data={"persona": "Ana", "idioma": "gl", "proyecto_id": str(p.id)},
+                   files={"video": ("a.mp4", video_corto.read_bytes(), "video/mp4"),
+                          "miniatura": ("a.png", PNG, "image/png")}, follow_redirects=False)
+        assert r.status_code == 303
+        (s,) = alm.subidas_de(u.id, p.id)
+        assert s.miniatura and c.get(f"/miniaturas/{s.interview_id}").content == PNG
+
+
+def test_fotograma_se_previsualiza_antes_de_guardar(tmp_path):
+    with cliente_con_cuenta(tmp_path) as c:
+        _u, _p, (s,) = _sembrar(c, ["Ana"])
+        entrar(c)
+        html = c.get(f"/panel/subidas/{s.id}/miniatura").text
+        assert "Previsualizar fotograma" in html and "Usar este fotograma" not in html
+        html = c.get(f"/panel/subidas/{s.id}/miniatura", params={"segundo": "3,5"}).text
+        assert f'src="/panel/subidas/{s.id}/miniatura/fotograma?segundo=3.5"' in html
+        assert "Usar este fotograma" in html and 'name="segundo" value="3.5"' in html
+        assert c.app.state.almacen.subida(s.id).miniatura is None  # previsualizar no guarda nada
+        assert c.get(f"/panel/subidas/{s.id}/miniatura", params={"segundo": "abc"}).status_code == 400
+        r = c.get(f"/panel/subidas/{s.id}/miniatura/fotograma", params={"segundo": "3"})
+        assert r.status_code == 422 and "No se encuentra el vídeo" in r.text
+        assert c.get(f"/panel/subidas/{s.id}/miniatura/fotograma", params={"segundo": "nan"}).status_code == 400
+
+
+@requiere_ffmpeg
+def test_fotograma_previo_es_jpeg_y_no_se_guarda(tmp_path, video_corto):
+    with cliente_con_cuenta(tmp_path) as c:
+        _u, _p, (s,) = _sembrar(c, ["Ana"])
+        videos = tmp_path / "subidas" / "videos"
+        videos.mkdir(parents=True, exist_ok=True)
+        (videos / s.video).write_bytes(video_corto.read_bytes())
+        entrar(c)
+        r = c.get(f"/panel/subidas/{s.id}/miniatura/fotograma", params={"segundo": "1"})
+        assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg"
+        assert "no-store" in r.headers["cache-control"]
+        assert c.app.state.almacen.subida(s.id).miniatura is None
+
+
+def test_fotograma_ajeno_da_404(tmp_path):
+    with cliente_con_cuenta(tmp_path) as c:
+        _u, _p, (s,) = _sembrar(c, ["Ana"])
+        c.app.state.almacen.crear_usuario("otra@example.org", "otra-contrasena-larga")
+        c.post("/panel/entrar", data={"email": "otra@example.org", "contrasena": "otra-contrasena-larga"})
+        assert c.get(f"/panel/subidas/{s.id}/miniatura/fotograma", params={"segundo": "1"}).status_code == 404
+
+
+def test_reindexar_caduca_las_sugerencias(tmp_path):
+    from app import vectores
+    from app.config import Ajustes
+
+    cache = sug.CacheSugerencias()
+    llamadas = []
+    calc = lambda: llamadas.append(1) or ["a"]  # noqa: E731
+    cache.obtener("k", calc)
+    cache.obtener("k", calc)
+    assert len(llamadas) == 1
+    ajustes = Ajustes(subidas_dir=tmp_path)
+    alm = Almacen(tmp_path / "s.db", "s")
+    try:
+        vectores.reconstruir_indice(ajustes, alm, 1)
+    except ImportError:
+        pass  # sin FAISS también caduca
+    cache.obtener("k", calc)
+    assert len(llamadas) == 2
+
+
+def test_lo_calculado_durante_una_invalidacion_no_se_guarda():
+    cache = sug.CacheSugerencias()
+    llamadas = []
+
+    def calc_viejo():
+        llamadas.append(1)
+        cache.invalidar()  # el contenido cambia mientras se calcula
+        return ["viejo"]
+
+    assert cache.obtener("k", calc_viejo) == ["viejo"]
+    assert cache.obtener("k", lambda: ["nuevo"]) == ["nuevo"]

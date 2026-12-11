@@ -26,9 +26,9 @@
   <form method="post" action="/panel/subidas/{{ s.id }}/miniatura" enctype="multipart/form-data" class="filtros">
     <div class="campo">
       <label for="mini-imagen"><span data-i18n="mini.imagen">Imagen (JPEG, PNG o WebP)</span> · máx. {{ max_mb }} MB</label>
-      <input id="mini-imagen" name="imagen" type="file" accept="image/jpeg,image/png,image/webp" required>
+      <input id="mini-imagen" name="imagen" type="file" accept="image/jpeg,image/png,image/webp" required data-previa="mini-previa">
     </div>
-    <img id="mini-previa" class="miniatura-grande" alt="Vista previa" hidden>
+    <canvas id="mini-previa" class="miniatura-grande miniatura-previa" role="img" aria-label="Vista previa" hidden></canvas>
     <button class="boton" type="submit" data-i18n="mini.guardar">{{ 'Sustituir' if miniatura else 'Guardar' }}</button>
   </form>
 </section>
@@ -36,33 +36,28 @@
 {% if s.estado == 'categorizado' or s.video %}
 <section class="bloque">
   <h2 data-i18n="mini.capturar_h">Capturar un fotograma del vídeo</h2>
-  <form method="post" action="/panel/subidas/{{ s.id }}/miniatura/capturar" class="filtros">
+  <form method="get" action="/panel/subidas/{{ s.id }}/miniatura" class="filtros">
     <div class="campo">
       <label for="mini-segundo" data-i18n="mini.segundo">Segundo del vídeo</label>
-      <input id="mini-segundo" name="segundo" type="number" min="0" step="0.5" value="5" required>
+      <input id="mini-segundo" name="segundo" type="number" min="0" step="0.5" value="{{ segundo }}" required>
     </div>
-    <button class="boton" type="submit" data-i18n="mini.capturar">Capturar fotograma</button>
+    <button class="boton" type="submit" data-i18n="mini.previsualizar">Previsualizar fotograma</button>
   </form>
+  {% if previa is not none %}
+  <div class="fotograma-previa" role="group" aria-labelledby="fotograma-titulo">
+    <p id="fotograma-titulo"><span data-i18n="mini.previa_de">Vista previa del segundo</span> {{ previa }}</p>
+    <img class="miniatura miniatura-grande" src="/panel/subidas/{{ s.id }}/miniatura/fotograma?segundo={{ previa }}"
+         alt="Fotograma del segundo {{ previa }}" data-error-id="fotograma-error">
+    <p id="fotograma-error" class="aviso-datos panel-error" role="alert" hidden data-i18n="mini.sin_fotograma">No hay fotograma en ese segundo: prueba con otro.</p>
+    <form method="post" action="/panel/subidas/{{ s.id }}/miniatura/capturar" class="filtros">
+      <input type="hidden" name="segundo" value="{{ previa }}">
+      <button class="boton" type="submit" data-i18n="mini.usar_fotograma">Usar este fotograma</button>
+      <a class="boton" href="/panel/subidas/{{ s.id }}/miniatura" data-i18n="mini.descartar">Descartar</a>
+    </form>
+  </div>
+  {% endif %}
 </section>
 {% endif %}
 {% endblock %}
 
-{% block scripts %}
-<script>
-(function () {
-  "use strict";
-  var entrada = document.getElementById("mini-imagen");
-  var previa = document.getElementById("mini-previa");
-  if (!entrada || !previa || !window.URL) return;
-  entrada.addEventListener("change", function () {
-    var f = entrada.files && entrada.files[0];
-    if (previa.src) URL.revokeObjectURL(previa.src);
-    if (!f || !/^image\/(jpeg|png|webp)$/.test(f.type)) { previa.hidden = true; return; }
-    var url = URL.createObjectURL(f);
-    if (url.indexOf("blob:") !== 0) { previa.hidden = true; return; }
-    previa.src = url;
-    previa.hidden = false;
-  });
-})();
-</script>
-{% endblock %}
+{% block scripts %}<script src="/static/js/miniatura_previa.js"></script>{% endblock %}

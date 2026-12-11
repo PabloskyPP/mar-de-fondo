@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import os
 import re
 import shutil
@@ -14,7 +15,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 
 from .config import Ajustes
 from .proceso.audio import es_video
@@ -420,11 +421,20 @@ def crear_router(ajustes: Ajustes) -> APIRouter:
         return s
 
     def pagina_miniatura(request: Request, u: Usuario, s: Subida, error: str | None = None,
-                         aviso: str | None = None, status: int = 200):
+                         aviso: str | None = None, status: int = 200, previa: float | None = None):
         return pagina(request, "panel_miniatura.html", {
             "usuario": u, "s": s, "miniatura": url_miniatura(s), "error": error, "aviso": aviso,
-            "max_mb": miniaturas.MAX_BYTES // (1024 * 1024),
+            "max_mb": miniaturas.MAX_BYTES // (1024 * 1024), "previa": previa,
+            "segundo": 5 if previa is None else previa,
         }, status)
+
+    def leer_segundo(valor: object) -> float | None:
+        """Segundo del vídeo escrito por la persona (admite coma decimal); None si no es un número."""
+        try:
+            n = float(str(valor if valor is not None else "0").replace(",", ".") or 0)
+        except ValueError:
+            return None
+        return n if math.isfinite(n) else None
 
     @router.get("/subidas/{subida_id}/miniatura")
     async def miniatura_form(request: Request, subida_id: int, hecho: str = ""):
@@ -436,7 +446,32 @@ def crear_router(ajustes: Ajustes) -> APIRouter:
         s = subida_propia(request, u, subida_id)
         avisos = {"subida": "Miniatura guardada.", "capturada": "Fotograma guardado como miniatura.",
                   "borrada": "Miniatura eliminada: se muestran las iniciales."}
+        if "segundo" in request.query_params:
+            # Vista previa del fotograma: se enseña y se pide confirmación antes de guardarlo.
+            segundo = leer_segundo(request.query_params["segundo"])
+            if segundo is None:
+                return pagina_miniatura(request, u, s, "Escribe el segundo con números", status=400)
+            return pagina_miniatura(request, u, s, previa=round(segundo, 3))
         return pagina_miniatura(request, u, s, aviso=avisos.get(hecho))
+
+    @router.get("/subidas/{subida_id}/miniatura/fotograma")
+    async def miniatura_fotograma(request: Request, subida_id: int):
+        """JPEG del fotograma pedido, sin guardarlo (para la vista previa)."""
+        if not ajustes.secreto:
+            return apagado()
+        u = usuario_de(request)
+        if not u:
+            return a_entrar()
+        s = subida_propia(request, u, subida_id)
+        segundo = leer_segundo(request.query_params.get("segundo"))
+        if segundo is None:
+            raise HTTPException(400, "Escribe el segundo con números")
+        try:
+            datos = await run_in_threadpool(miniaturas.extraer_fotograma, ajustes, s, segundo)
+        except miniaturas.ErrorMiniatura as exc:
+            raise HTTPException(422, str(exc))
+        return Response(datos, media_type="image/jpeg",
+                        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
 
     @router.post("/subidas/{subida_id}/miniatura")
     async def miniatura_subir(request: Request, subida_id: int):
@@ -474,11 +509,8 @@ def crear_router(ajustes: Ajustes) -> APIRouter:
             return a_entrar()
         s = subida_propia(request, u, subida_id)
         form = await request.form()
-        try:
-            segundo = float(str(form.get("segundo", "0")).replace(",", ".") or 0)
-        except ValueError:
-            return pagina_miniatura(request, u, s, "Escribe el segundo con números", status=400)
-        if segundo != segundo:  # NaN
+        segundo = leer_segundo(form.get("segundo"))
+        if segundo is None:
             return pagina_miniatura(request, u, s, "Escribe el segundo con números", status=400)
         try:
             await run_in_threadpool(miniaturas.capturar_fotograma, ajustes, request.app.state.almacen, s, segundo)
@@ -537,6 +569,15 @@ def crear_router(ajustes: Ajustes) -> APIRouter:
             request, u, proyecto, persona, idioma, getattr(archivo, "filename", None))
         if error:
             return rechazo(error)
+        # Miniatura opcional: se valida antes de copiar el vídeo para no dejar nada a medias.
+        imagen = form.get("miniatura")
+        datos_miniatura = None
+        if imagen is not None and not isinstance(imagen, str) and getattr(imagen, "filename", ""):
+            datos_miniatura = await imagen.read(miniaturas.MAX_BYTES + 1)
+            try:
+                miniaturas.validar_imagen(datos_miniatura)
+            except miniaturas.ErrorMiniatura as exc:
+                return rechazo(f"Miniatura: {exc}")
 
         carpeta = ajustes.subidas_ruta / "videos"
         carpeta.mkdir(parents=True, exist_ok=True)
@@ -554,10 +595,15 @@ def crear_router(ajustes: Ajustes) -> APIRouter:
             cabe = await run_in_threadpool(_copiar, archivo.file, parcial, ajustes.max_subida_bytes)
             if not cabe:
                 return rechazo(f"El vídeo pasa de {tamano_legible(ajustes.max_subida_bytes)}")
-            _, error = await terminar_desde_parcial(
+            subida, error = await terminar_desde_parcial(
                 request, u, proyecto.id, parcial, interview_id, persona, idioma, extension)
             if error:
                 return rechazo(error)
+            if datos_miniatura:
+                try:
+                    await run_in_threadpool(miniaturas.guardar_imagen, ajustes, almacen, subida, datos_miniatura)
+                except (miniaturas.ErrorMiniatura, LookupError, OSError):
+                    log.warning("No se pudo guardar la miniatura de la subida %s", subida.id)
         finally:
             parcial.unlink(missing_ok=True)
         return RedirectResponse("/panel", status_code=303)
