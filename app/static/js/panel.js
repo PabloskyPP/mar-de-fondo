@@ -36,6 +36,9 @@ if (typeof module !== "undefined") module.exports = { planTrozos: planTrozos, cl
   if (typeof document === "undefined") return;
   var cuerpo = document.getElementById("tabla-subidas");
   var vacio = document.getElementById("sin-subidas");
+  var sinCoincidencias = document.getElementById("sin-coincidencias");
+  var buscarEl = document.getElementById("buscar-subidas");
+  var ordenEl = document.getElementById("orden-subidas");
   if (!cuerpo) return;
   // Proyecto de esta página: una respuesta de otro proyecto (tras cambiar) no se pinta.
   var proyecto = cuerpo.getAttribute("data-proyecto") || "";
@@ -64,6 +67,26 @@ if (typeof module !== "undefined") module.exports = { planTrozos: planTrozos, cl
         tdMarca.appendChild(marca);
       }
       tr.appendChild(tdMarca);
+      var tdMini = document.createElement("td");
+      tdMini.className = "celda-miniatura";
+      if (s.miniatura) {
+        var img = document.createElement("img");
+        img.className = "miniatura-mini";
+        img.src = s.miniatura;
+        img.alt = "";
+        tdMini.appendChild(img);
+      } else {
+        var ini = document.createElement("span");
+        ini.className = "retrato retrato-mini";
+        ini.setAttribute("aria-hidden", "true");
+        ini.textContent = (s.persona || "").charAt(0).toUpperCase();
+        tdMini.appendChild(ini);
+      }
+      var enlaceMini = document.createElement("a");
+      enlaceMini.href = "/panel/subidas/" + encodeURIComponent(s.id) + "/miniatura";
+      enlaceMini.textContent = "Miniatura";
+      tdMini.appendChild(enlaceMini);
+      tr.appendChild(tdMini);
       var tdPersona = document.createElement("td");
       if (s.estado === "categorizado") {
         var a = document.createElement("a");
@@ -106,12 +129,22 @@ if (typeof module !== "undefined") module.exports = { planTrozos: planTrozos, cl
       tr.appendChild(tdAccion);
       cuerpo.appendChild(tr);
     });
-    if (vacio) vacio.hidden = subidas.length > 0;
+    var filtrando = !!(buscarEl && buscarEl.value.trim());
+    if (vacio) vacio.hidden = subidas.length > 0 || filtrando;
+    if (sinCoincidencias) sinCoincidencias.hidden = subidas.length > 0 || !filtrando;
+  }
+
+  function filtros() {
+    var q = "";
+    if (buscarEl) q += "&buscar=" + encodeURIComponent(buscarEl.value);
+    if (ordenEl) q += "&orden=" + encodeURIComponent(ordenEl.value);
+    return q;
   }
 
   function actualizar() {
     var pedido = proyecto;
-    fetch("/panel/api/subidas?proyecto=" + encodeURIComponent(proyecto), { headers: { Accept: "application/json" }, credentials: "same-origin" })
+    var pedidoFiltros = filtros();
+    fetch("/panel/api/subidas?proyecto=" + encodeURIComponent(proyecto) + pedidoFiltros, { headers: { Accept: "application/json" }, credentials: "same-origin" })
       .then(function (r) {
         if (!r.ok || !(r.headers.get("content-type") || "").includes("json")) throw new Error("sin sesión");
         return r.json();
@@ -119,12 +152,28 @@ if (typeof module !== "undefined") module.exports = { planTrozos: planTrozos, cl
       .then(function (subidas) {
         if (pedido !== (cuerpo.getAttribute("data-proyecto") || "")) return;
         if (subidas.some(function (s) { return String(s.proyecto_id) !== pedido; })) return;
+        if (pedidoFiltros !== filtros()) return; // el usuario cambió la búsqueda mientras tanto
         pintar(subidas);
       })
       .catch(function () { /* se reintenta en el siguiente ciclo */ });
   }
 
   setInterval(actualizar, 5000);
+
+  // Buscar y ordenar sin recargar: la URL se actualiza para poder compartirla o volver.
+  var espera = null;
+  function alCambiarFiltros() {
+    clearTimeout(espera);
+    espera = setTimeout(function () {
+      if (window.history && history.replaceState) {
+        var params = new URLSearchParams(filtros().slice(1));
+        history.replaceState(null, "", "/panel?" + params.toString());
+      }
+      actualizar();
+    }, 250);
+  }
+  if (buscarEl) buscarEl.addEventListener("input", alCambiarFiltros);
+  if (ordenEl) ordenEl.addEventListener("change", alCambiarFiltros);
 
   // --- Subida por trozos ---------------------------------------------------------
   var form = document.getElementById("form-subida");
@@ -210,13 +259,26 @@ if (typeof module !== "undefined") module.exports = { planTrozos: planTrozos, cl
 
   function terminar() {
     texto.textContent = "Comprobando el vídeo…";
-    return pedir("/panel/subidas/" + estado.token + "/terminar", { method: "POST" }).then(function () {
+    var imagen = form.elements.miniatura && form.elements.miniatura.files[0];
+    return pedir("/panel/subidas/" + estado.token + "/terminar", { method: "POST" }).then(function (d) {
       estado = null;
       form.reset();
       barra.hidden = true;
       texto.textContent = "Subido. Se procesará solo; verás el avance en la lista.";
       reintentar.hidden = true;
-      actualizar();
+      return (imagen && d && d.id ? subirMiniatura(d.id, imagen) : Promise.resolve()).then(actualizar);
+    });
+  }
+
+  // La miniatura elegida en el formulario se guarda en cuanto existe la subida. Si falla, el
+  // vídeo ya está subido: se avisa y se puede poner después desde «Miniatura».
+  function subirMiniatura(id, imagen) {
+    var datos = new FormData();
+    datos.append("imagen", imagen);
+    return fetch("/panel/subidas/" + encodeURIComponent(id) + "/miniatura", {
+      method: "POST", body: datos, credentials: "same-origin",
+    }).then(function (r) { return r.ok; }, function () { return false; }).then(function (ok) {
+      if (!ok) texto.textContent = "Subido, pero la miniatura no se guardó: ponla desde «Miniatura».";
     });
   }
 

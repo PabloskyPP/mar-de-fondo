@@ -48,6 +48,7 @@ class Subida:
     creado: str  # ISO 8601 UTC
     actualizado: str
     proyecto_id: int | None = None  # None: subida antigua sin proyecto asignado (no la ve nadie)
+    miniatura: str | None = None  # nombre del fichero en miniaturas/ (None: se usa el marcador)
 
 
 @dataclass(frozen=True)
@@ -154,7 +155,7 @@ CREATE TABLE IF NOT EXISTS vectores (
 """
 
 _COLUMNAS_SUBIDA = ("id, usuario_id, interview_id, persona, idioma, video, estado, error, creado, actualizado, "
-                    "proyecto_id")
+                    "proyecto_id, miniatura")
 
 
 def _subida(fila) -> Subida | None:
@@ -173,6 +174,9 @@ class Almacen:
                 # Bases anteriores a los proyectos: la columna queda vacía hasta que
                 # ``app.migracion`` asigne cada subida al proyecto inicial de su cuenta.
                 con.execute("ALTER TABLE subidas ADD COLUMN proyecto_id INTEGER REFERENCES proyectos(id)")
+            if "miniatura" not in columnas:
+                # Miniatura opcional de cada vídeo (solo el nombre del fichero, nunca una ruta).
+                con.execute("ALTER TABLE subidas ADD COLUMN miniatura TEXT")
             con.execute("CREATE INDEX IF NOT EXISTS subidas_proyecto ON subidas (proyecto_id)")
 
     def _conexion(self) -> sqlite3.Connection:
@@ -465,6 +469,24 @@ class Almacen:
                 con.execute(f"DELETE FROM {tabla} WHERE subida_id = ?", (subida.id,))
             con.execute("DELETE FROM subidas WHERE id = ?", (subida.id,))
         return subida
+
+    def fijar_miniatura(self, subida_id: int, nombre: str | None) -> str | None:
+        """Guarda (o quita, con None) la miniatura de la subida. -> el nombre anterior."""
+        with closing(self._conexion()) as con, con:
+            con.execute("BEGIN IMMEDIATE")
+            fila = con.execute("SELECT miniatura FROM subidas WHERE id = ?", (subida_id,)).fetchone()
+            if fila is None:
+                raise LookupError("No existe esa subida")
+            con.execute("UPDATE subidas SET miniatura = ?, actualizado = ? WHERE id = ?",
+                        (nombre, _ahora(), subida_id))
+        return fila[0]
+
+    def subidas_de_proyecto(self, proyecto_id: int) -> list[Subida]:
+        """Todas las subidas del proyecto, de quien sean (para fechas y miniaturas del catálogo)."""
+        with closing(self._conexion()) as con:
+            filas = con.execute(f"SELECT {_COLUMNAS_SUBIDA} FROM subidas WHERE proyecto_id = ? ORDER BY id DESC",
+                                (proyecto_id,)).fetchall()
+        return [Subida(*f) for f in filas]
 
     # --- Transcripción y capítulos (copia consultable de los JSON) ----------
 

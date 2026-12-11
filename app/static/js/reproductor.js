@@ -444,7 +444,8 @@
 
   // ------------------------------------------------------------------ Resultados
 
-  function iniciarLista(doc) {
+  function iniciarLista(doc, opciones) {
+    opciones = opciones || {};
     var boton = doc.getElementById("btn-reproducir");
     var panel = doc.getElementById("recopilacion");
     var datosEl = doc.getElementById("plan-datos");
@@ -541,6 +542,7 @@
           if (mia !== generacion) return;
           if (err && err.name === "NotAllowedError") {
             mensaje(tr("js.bloqueada", null, "El navegador ha bloqueado la reproducción. Pulsa reproducir en el vídeo."));
+            return "bloqueada";
           } else if (err && err.name === "AbortError") {
             return;
           } else {
@@ -548,6 +550,19 @@
             setTimeout(function () { if (mia === generacion) ir(k + 1, 1); }, 1500);
           }
         });
+    }
+
+    // --- Minimizar / restaurar: solo cambia el aspecto; el <video> sigue sonando.
+    var minimizar = doc.getElementById("lista-minimizar");
+    function fijarMinimizado(si) {
+      panel.classList.toggle("minimizada", si);
+      if (!minimizar) return;
+      minimizar.setAttribute("aria-pressed", si ? "true" : "false");
+      minimizar.setAttribute("data-i18n", si ? "res.restaurar" : "res.minimizar");
+      minimizar.textContent = si ? tr("res.restaurar", null, "Restaurar") : tr("res.minimizar", null, "Minimizar");
+    }
+    if (minimizar) {
+      minimizar.addEventListener("click", function () { fijarMinimizado(!panel.classList.contains("minimizada")); });
     }
 
     function abrir() {
@@ -563,11 +578,60 @@
       video.load();
       limpiarActivos();
       panel.hidden = true;
+      panel.classList.remove("expandida");
+      fijarMinimizado(false);
       mensaje("");
       boton.focus();
     }
 
-    boton.addEventListener("click", abrir);
+    // --- Presentación tras una búsqueda: pantalla blanca con el resumen y reproducción automática.
+    var intro = doc.getElementById("intro-composicion");
+    var introTemporizador = null;
+    function ocultarIntro() {
+      if (introTemporizador !== null) { global.clearTimeout(introTemporizador); introTemporizador = null; }
+      if (intro) intro.hidden = true;
+    }
+    function empezarComposicion() {
+      ocultarIntro();
+      panel.classList.add("expandida");
+      return abrir().then(function (r) {
+        if (r !== "bloqueada" || !intro) return r;
+        // Autoplay bloqueado: se vuelve a la portada con un botón para empezar a mano.
+        intro.hidden = false;
+        doc.getElementById("intro-bloqueada").hidden = false;
+        var b = doc.getElementById("intro-reproducir");
+        b.hidden = false;
+        b.focus();
+        return r;
+      });
+    }
+    if (intro) {
+      doc.getElementById("intro-reproducir").addEventListener("click", function () {
+        ocultarIntro();
+        panel.classList.add("expandida");
+        panel.hidden = false;
+        mensaje("");
+        reproducir(video).catch(function () {});
+      });
+      doc.getElementById("intro-saltar").addEventListener("click", function () {
+        var reproduciendo = !panel.hidden;
+        ocultarIntro();
+        if (reproduciendo) fijarMinimizado(true);
+        boton.focus();
+      });
+      intro.hidden = false;
+      introTemporizador = global.setTimeout(function () {
+        introTemporizador = null;
+        empezarComposicion();
+      }, typeof opciones.esperaIntro === "number" ? opciones.esperaIntro : 3500);
+    }
+
+    boton.addEventListener("click", function () { ocultarIntro(); return abrir(); });
+    panel.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape" && panel.classList.contains("expandida") && !panel.classList.contains("minimizada")) {
+        fijarMinimizado(true);
+      }
+    });
     ui.anterior.addEventListener("click", function () { ir(Math.max(indice - 1, 0), -1); });
     ui.siguiente.addEventListener("click", function () { ir(indice + 1, 1); });
     ui.cerrar.addEventListener("click", cerrar);
@@ -588,7 +652,8 @@
       if (indice >= 0 && video.getAttribute("src")) mensaje(textoErrorVideo(video));
     });
 
-    return { ir: ir, abrir: abrir, cerrar: cerrar, estado: function () { return { indice: indice }; } };
+    return { ir: ir, abrir: abrir, cerrar: cerrar, minimizar: fijarMinimizado,
+             estado: function () { return { indice: indice, minimizada: panel.classList.contains("minimizada") }; } };
   }
 
   // ------------------------------------------------------------------ arranque

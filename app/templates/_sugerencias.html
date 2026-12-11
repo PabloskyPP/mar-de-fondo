@@ -1,0 +1,10 @@
+<div class="sugerencias" aria-labelledby="h-sugerencias">
+  <p id="h-sugerencias" class="sugerencias-titulo" data-i18n="sug.titulo">Sugerencias de búsquedas:</p>
+  {% if sugerencias | length >= min_sugerencias %}
+  <ul class="sugerencias-lista">
+    {% for s in sugerencias %}<li><button type="button" class="sugerencia" data-sugerencia="{{ s }}">{{ s }}</button></li>{% endfor %}
+  </ul>
+  {% else %}
+  <p class="nota" role="status" data-i18n="sug.pocas">Todavía no hay contenido suficiente en este proyecto para sugerir búsquedas.</p>
+  {% endif %}
+</div>

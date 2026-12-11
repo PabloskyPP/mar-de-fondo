@@ -13,6 +13,7 @@
          placeholder="Busca un tema, un lugar o una pregunta, en gallego o castellano"
          data-i18n-attr="placeholder:buscar.placeholder">
   <button type="submit" data-i18n="res.buscar">Buscar</button>
+  {% include "_tolerancia.html" %}
   <details class="opciones-busqueda" {% if tipo != 'ambos' or terminos %}open{% endif %}>
     <summary data-i18n="res.opciones">Opciones de búsqueda</summary>
     <div class="opciones-rejilla">
@@ -33,6 +34,7 @@
     <p class="nota" data-i18n="res.terminos_nota">Las palabras literales filtran por texto exacto (sin distinguir mayúsculas ni acentos) en el título, el resumen y la transcripción. No sustituyen a la búsqueda por significado: la restringen.</p>
   </details>
 </form>
+{% include "_sugerencias.html" %}
 {% if buscador_listo and not modelo_cargado %}
 <p class="nota-buscador" data-i18n="res.modelo">La primera consulta en directo tarda unos segundos: se carga el modelo.</p>
 {% endif %}
@@ -112,6 +114,22 @@
   </details>
 </div>
 
+{% set comp = plan.composicion %}
+{% if q and not busqueda.es_demo and comp.n_fragmentos %}
+{% set d = comp.duracion | round | int %}
+<section id="intro-composicion" class="intro-composicion" hidden role="dialog" aria-modal="false" aria-labelledby="intro-titulo">
+  <div class="intro-caja">
+    <h2 id="intro-titulo"><span data-i18n="comp.titulo">Fragmentos de vídeos hablando sobre</span> «{{ q }}»</h2>
+    <p class="intro-datos" data-i18n="comp.datos" data-i18n-args='{{ {"n": comp.n_fragmentos, "m": comp.n_videos, "d": "%02d:%02d:%02d" % (d // 3600, d % 3600 // 60, d % 60)} | tojson }}'>{{ comp.n_fragmentos }} fragmentos de {{ comp.n_videos }} vídeos · Duración total: {{ "%02d:%02d:%02d" % (d // 3600, d % 3600 // 60, d % 60) }}</p>
+    <p id="intro-bloqueada" class="nota" hidden data-i18n="comp.bloqueada">El navegador no deja empezar solo el vídeo: pulsa «Reproducir».</p>
+    <div class="intro-botones">
+      <button id="intro-reproducir" class="boton" type="button" hidden data-i18n="comp.reproducir">Reproducir</button>
+      <button id="intro-saltar" class="boton-secundario" type="button" data-i18n="comp.ver_resultados">Ver la lista de resultados</button>
+    </div>
+  </div>
+</section>
+{% endif %}
+
 <section id="recopilacion" class="recopilacion" hidden aria-label="Reproductor de fragmentos" data-i18n-attr="aria-label:res.reproductor_aria">
   <div class="recopilacion-video">
     <video id="video-lista" controls playsinline preload="metadata"></video>
@@ -124,6 +142,7 @@
     <div class="rec-controles">
       <button id="lista-anterior" class="boton-secundario" type="button" data-i18n="res.anterior">Corte anterior</button>
       <button id="lista-siguiente" class="boton-secundario" type="button" data-i18n="res.siguiente">Corte siguiente</button>
+      <button id="lista-minimizar" class="boton-secundario" type="button" aria-pressed="false" data-i18n="res.minimizar">Minimizar</button>
       <button id="lista-cerrar" class="boton-secundario" type="button" data-i18n="res.cerrar">Cerrar reproductor</button>
     </div>
     <p><a id="lista-abrir" href="#" data-i18n="res.abrir_corte">Abrir esta entrevista en el corte</a></p>
@@ -134,7 +153,7 @@
 <ol class="cortes">
   {% for c in busqueda.cortes %}
   {% set ancla = ancla_corte(c.clip_id) %}
-  {% set retorno = url_resultados(q, ancla, tipo, terminos) %}
+  {% set retorno = url_resultados(q, ancla, tipo, terminos, tol) %}
   <li class="corte" id="{{ ancla }}" data-clip="{{ c.clip_id }}">
     <p class="corte-cabecera">
       <span class="corte-n" data-i18n="res.corte_n" data-i18n-args='{{ {"n": loop.index} | tojson }}'>Corte {{ loop.index }}</span>
@@ -143,6 +162,7 @@
       {% for b in c.banderas %}<span class="etiqueta etiqueta-aviso" data-i18n="res.revisar" data-i18n-args='{{ {"b": b} | tojson }}'>Revisar: {{ b }}</span>{% endfor %}
       <span class="etiqueta etiqueta-activo" hidden data-i18n="res.reproduciendo">Reproduciendo</span>
     </p>
+    {% if miniaturas.get(c.interview_id) %}<img class="miniatura corte-miniatura" src="{{ miniaturas[c.interview_id] }}" alt="" loading="lazy" data-iniciales="{{ c.persona | iniciales }}" data-clase="retrato corte-miniatura corte-retrato">{% else %}<span class="retrato corte-miniatura corte-retrato" aria-hidden="true">{{ c.persona | iniciales }}</span>{% endif %}
     <h2 lang="gl">{{ c.titulo }}</h2>
     <p class="corte-meta">
       <span>{{ c.persona }}</span>

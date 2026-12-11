@@ -1,0 +1,9 @@
+<div class="tolerancia">
+  <label for="tol" data-i18n="tol.label">Tolerancia semántica</label>
+  <div class="tolerancia-control">
+    <input id="tol" name="tol" type="range" min="0" max="1" step="0.1" value="{{ '%g' % tol }}"
+           aria-describedby="tol-ayuda" data-tolerancia>
+    <output for="tol" id="tol-valor">{{ '%.1f' % tol }}</output>
+  </div>
+  <p id="tol-ayuda" class="nota tolerancia-ayuda" data-i18n="tol.ayuda">0: solo fragmentos que contienen literalmente tus palabras · 1: búsqueda por significado, aunque usen otras palabras.</p>
+</div>

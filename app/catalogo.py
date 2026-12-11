@@ -494,6 +494,26 @@ class Catalogo:
         return resultado
 
 
+ORDENES_CATALOGO = ("az", "recientes")
+
+
+def ordenar_entrevistas(entrevistas: Iterable[Entrevista], orden: str = "az",
+                        fechas: dict[str, str] | None = None) -> list[Entrevista]:
+    """A-Z por el nombre que se ve (sin distinguir acentos) o por fecha de subida, más
+    recientes primero; las que no tienen fecha (la demo) van al final, en orden alfabético."""
+    def alfabetico(e: Entrevista) -> str:
+        t = unicodedata.normalize("NFKD", e.encabezado.casefold())
+        return "".join(c for c in t if not unicodedata.combining(c))
+
+    lista = sorted(entrevistas, key=lambda e: (alfabetico(e), e.interview_id))
+    if orden == "recientes":
+        fechas = fechas or {}
+        con_fecha = sorted((e for e in lista if fechas.get(e.interview_id)),
+                           key=lambda e: fechas[e.interview_id], reverse=True)
+        return con_fecha + [e for e in lista if not fechas.get(e.interview_id)]
+    return lista
+
+
 def cargar_catalogo(ajustes: Ajustes, cortes: Iterable["Corte"] = ()) -> Catalogo:
     datos_dir = ajustes.datos_ruta
     cortes = list(cortes)

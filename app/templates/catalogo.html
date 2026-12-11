@@ -34,6 +34,13 @@
   </div>
   {% endif %}
   <button type="submit" data-i18n="cat.filtrar">Filtrar</button>
+  <div class="campo">
+    <label for="f-orden" data-i18n="cat.ordenar">Ordenar</label>
+    <select id="f-orden" name="orden" onchange="this.form.submit()">
+      <option value="az" {% if orden != 'recientes' %}selected{% endif %} data-i18n="ord.az">A-Z</option>
+      <option value="recientes" {% if orden == 'recientes' %}selected{% endif %} data-i18n="ord.recientes">Más recientes</option>
+    </select>
+  </div>
   {% if hay_filtros %}<a class="enlace-quitar" href="/catalogo" data-i18n="cat.quitar">Quitar filtros</a>{% endif %}
 </form>
 
@@ -64,7 +71,7 @@
       <span class="solo-lectores"><span data-i18n="vid.seleccionar">Seleccionar</span> {{ e.encabezado }}</span>
     </label>
     {% endif %}
-    <span class="retrato" aria-hidden="true">{{ e.iniciales }}</span>
+    {% if f.miniatura %}<img class="miniatura" src="{{ f.miniatura }}" alt="" loading="lazy" data-iniciales="{{ e.iniciales }}">{% else %}<span class="retrato" aria-hidden="true">{{ e.iniciales }}</span>{% endif %}
     <div class="ficha-cuerpo">
       <h2><a href="/entrevista/{{ e.interview_id }}">{{ e.encabezado }}</a></h2>
       <p class="ficha-meta">

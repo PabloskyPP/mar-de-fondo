@@ -51,6 +51,9 @@ PRIORIDAD_EN_EMPATE = "historia"
 TIPOS = ("ambos", "temas", "historias")
 CONSULTAS_EN_CACHE = 64
 MAX_CARACTERES_CONSULTA = 1000
+# Tolerancia semántica: 1 = solo significado (el comportamiento de siempre), 0 = solo coincidencia literal.
+TOLERANCIA_POR_DEFECTO = 1.0
+LONGITUD_MINIMA_PALABRA = 3
 
 
 class ErrorBusqueda(Exception):
@@ -204,6 +207,39 @@ def contiene_terminos(item, terminos):
     ])
     texto = normalizar_busqueda(original)
     return all(normalizar_busqueda(t).strip() in texto for t in terminos)
+
+
+def normalizar_tolerancia(valor: Any) -> float:
+    """Tolerancia en [0, 1]; lo que no sea un número finito vale el valor por defecto."""
+    try:
+        t = float(valor)
+    except (TypeError, ValueError):
+        return TOLERANCIA_POR_DEFECTO
+    if t != t or t in (float("inf"), float("-inf")):
+        return TOLERANCIA_POR_DEFECTO
+    return min(1.0, max(0.0, t))
+
+
+def palabras_consulta(consulta: str) -> list[str]:
+    """Palabras con contenido de la consulta (sin repetir), para la parte literal de la tolerancia."""
+    vistas: dict[str, None] = {}
+    for p in normalizar_busqueda(consulta).split():
+        p = "".join(c for c in p if c.isalnum())
+        if len(p) >= LONGITUD_MINIMA_PALABRA:
+            vistas.setdefault(p, None)
+    return list(vistas)
+
+
+def fraccion_literal(item, palabras) -> float:
+    """Parte de las palabras de la consulta que aparecen tal cual en el documento (0–1)."""
+    if not palabras:
+        return 0.0
+    return sum(1 for p in palabras if contiene_terminos(item, [p])) / len(palabras)
+
+
+def puntuacion_tolerante(score_coseno: float, literal: float, tolerancia: float) -> float:
+    """Mezcla lineal: tolerancia 1 = solo coseno; 0 = solo coincidencia literal."""
+    return tolerancia * score_coseno + (1.0 - tolerancia) * literal
 
 
 def entrada_playlist(registro: dict, n: int, fuente: dict) -> dict:
@@ -620,12 +656,17 @@ class Buscador:
 
     def recuperar_candidatos(self, pregunta: str, k_por_indice: int = K_POR_INDICE,
                              tipo: str = "ambos", terminos: list[str] | None = None,
-                             vector: Any = None, proyecto_id: int | None = None) -> dict[str, list[dict]]:
+                             vector: Any = None, proyecto_id: int | None = None,
+                             tolerancia: float = TOLERANCIA_POR_DEFECTO) -> dict[str, list[dict]]:
         """Candidatos de cada índice por separado; SIN umbral automático de aceptación.
 
         ``vector``: el de la consulta, si ya se calculó (``buscar`` lo hace fuera del cerrojo).
         ``proyecto_id``: proyecto en el que se busca (solo su índice); sin él, solo la demo.
+        ``tolerancia``: 1 = solo por significado (``score_coseno``); 0 = solo los documentos que
+        contienen todas las palabras de la consulta; entre medias se ordena por una mezcla de
+        coseno y fracción de palabras presentes (``contiene_terminos``).
         """
+        tolerancia = normalizar_tolerancia(tolerancia)
         if proyecto_id is None:
             fuentes_de = self._cargar_indices()
         else:
@@ -633,6 +674,8 @@ class Buscador:
                 fuentes_de = self._indices_de(proyecto_id)
         terminos = terminos or []
         v = vector if vector is not None else self._vector(pregunta)
+        palabras = palabras_consulta(pregunta) if tolerancia < 1.0 else []
+        literal_pura = tolerancia == 0.0
 
         colecciones = []
         if tipo in ("ambos", "temas"):
@@ -642,20 +685,28 @@ class Buscador:
 
         salidas: dict[str, list[dict]] = {"tema": [], "historia": []}
         for clase, fuentes_indice in colecciones:
-            hallazgos: list[tuple[float, dict]] = []
+            hallazgos: list[tuple[float, float, dict]] = []
             for idx, docs in fuentes_indice:
-                # Con filtro literal se examina TODO el índice: un término raro no debe
-                # quedar fuera solo por no figurar entre los primeros vecinos.
-                cuantos = idx.ntotal if terminos else min(k_por_indice, idx.ntotal)
+                # Con filtro literal (o con parte literal en la tolerancia) se examina TODO el
+                # índice: un término raro no debe quedar fuera por no estar entre los primeros vecinos.
+                cuantos = idx.ntotal if (terminos or palabras) else min(k_por_indice, idx.ntotal)
                 dist, filas = idx.search(v, cuantos)
                 for d, fila in zip(dist[0], filas[0]):
                     if int(fila) < 0:
                         continue
                     doc = docs[int(fila)]
-                    if contiene_terminos(doc, terminos):
-                        hallazgos.append((float(d), doc))
-            hallazgos.sort(key=lambda h: -h[0])
-            for d, doc in hallazgos[:k_por_indice]:
+                    if not contiene_terminos(doc, terminos):
+                        continue
+                    if palabras:
+                        literal = fraccion_literal(doc, palabras)
+                        if literal_pura and literal < 1.0:
+                            continue
+                        orden = puntuacion_tolerante(float(d), literal, tolerancia)
+                    else:
+                        orden = float(d)
+                    hallazgos.append((orden, float(d), doc))
+            hallazgos.sort(key=lambda h: (-h[0], -h[1]))
+            for _orden, d, doc in hallazgos[:k_por_indice]:
                 salidas[clase].append({
                     "id": doc["id"], "tipo": clase, "interview_id": doc["interview_id"],
                     "speaker": doc["speaker"], "title": doc["title"],
@@ -670,13 +721,16 @@ class Buscador:
         return salidas
 
     def buscar(self, consulta: str, tipo: str = "ambos", terminos: list[str] | None = None,
-               k_por_indice: int = K_POR_INDICE, proyecto_id: int | None = None) -> dict:
+               k_por_indice: int = K_POR_INDICE, proyecto_id: int | None = None,
+               tolerancia: float = TOLERANCIA_POR_DEFECTO) -> dict:
         """Una consulta completa. Devuelve el mismo diccionario que exporta el cuaderno 08.
 
         ``proyecto_id``: proyecto en el que se busca (solo sus entrevistas); None = solo la demo.
+        ``tolerancia``: 0 (literal) – 1 (semántica, por defecto); fuera de rango se recorta.
         """
         consulta, tipo, terminos = self.validar_entrada(consulta, tipo, terminos)
-        clave = (proyecto_id, consulta, tipo, tuple(terminos), k_por_indice)
+        tolerancia = normalizar_tolerancia(tolerancia)
+        clave = (proyecto_id, consulta, tipo, tuple(terminos), k_por_indice, tolerancia)
         with self._cerrojo:
             self._indices_de(proyecto_id)  # antes de la caché: si hay entrevistas nuevas, no sirve lo guardado
             if clave in self._cache:
@@ -690,14 +744,17 @@ class Buscador:
             if clave in self._cache:  # otra consulta igual terminó mientras tanto
                 self._cache.move_to_end(clave)
                 return self._cache[clave]
-            candidatos = self.recuperar_candidatos(consulta, k_por_indice, tipo, terminos, vector, proyecto_id)
+            candidatos = self.recuperar_candidatos(consulta, k_por_indice, tipo, terminos, vector, proyecto_id,
+                                                   tolerancia)
             elegidos, rechazados = seleccionar_fragmentos(candidatos, max_fragmentos=None)
             resultado = {
                 "consulta": consulta, "terminos_obligatorios": terminos,
                 "parametros": {"k_por_indice": k_por_indice, "max_fragmentos": None, "tipo": tipo,
                                "max_por_entrevistada": MAX_POR_ENTREVISTADA,
                                "max_fraccion_cubierta": MAX_FRACCION_YA_CUBIERTA,
-                               "prioridad_en_empate": PRIORIDAD_EN_EMPATE},
+                               "prioridad_en_empate": PRIORIDAD_EN_EMPATE,
+                               # Solo si no es la de siempre: así coincide con el cuaderno 08.
+                               **({} if tolerancia == TOLERANCIA_POR_DEFECTO else {"tolerancia": tolerancia})},
                 "candidatos": candidatos, "seleccion": elegidos,
                 "descartados": rechazados, "playlist": crear_playlist(elegidos),
             }

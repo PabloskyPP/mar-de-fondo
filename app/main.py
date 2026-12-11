@@ -26,13 +26,16 @@ from fastapi.templating import Jinja2Templates
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
-from .busqueda import DIMENSION, TIPOS, Buscador, Corpus, ErrorBusqueda
-from .catalogo import Catalogo, Entrevista, cargar_catalogo
+from .busqueda import (DIMENSION, TIPOS, TOLERANCIA_POR_DEFECTO, Buscador, Corpus, ErrorBusqueda,
+                       normalizar_tolerancia)
+from .catalogo import ORDENES_CATALOGO, Catalogo, Entrevista, cargar_catalogo, ordenar_entrevistas
+from . import sugerencias as sug
 from .config import RAIZ, Ajustes, obtener_ajustes
 from . import trozos
 from .migracion import migrar_subidas
 from . import proyectos
-from .panel import crear_router
+from .panel import crear_router, url_miniatura
+from . import miniaturas
 from .proceso.categorizar import segmentador_openrouter
 from .proceso.cola import Cola, Segmentador
 from .proceso.scribe import Transcriptor, transcribir_scribe
@@ -60,11 +63,25 @@ RUTAS_VOLVER_PERMITIDAS = {"/", "/resultados", "/catalogo"}
 # Utilidades de URL
 # ---------------------------------------------------------------------------
 
+def iniciales(persona: str) -> str:
+    """Hasta dos iniciales del nombre (lo que se ve cuando no hay miniatura)."""
+    partes = (persona or "").split()
+    return "".join(p[0] for p in partes[:2]).upper() or "?"
+
+
 def ancla_corte(clip_id: str) -> str:
     return "corte-" + re.sub(r"[^A-Za-z0-9_-]", "-", clip_id)
 
 
-def url_resultados(q: str = "", ancla: str = "", tipo: str = "", terminos: str = "") -> str:
+def tolerancia_de(valor: Any) -> float:
+    """Tolerancia semántica de la URL, recortada a [0, 1]; vacía o inválida = 1 (por defecto)."""
+    if valor is None or (isinstance(valor, str) and not valor.strip()):
+        return TOLERANCIA_POR_DEFECTO
+    return normalizar_tolerancia(valor)
+
+
+def url_resultados(q: str = "", ancla: str = "", tipo: str = "", terminos: str = "",
+                   tol: float = TOLERANCIA_POR_DEFECTO) -> str:
     params: dict[str, str] = {}
     if q:
         params["q"] = q
@@ -72,6 +89,8 @@ def url_resultados(q: str = "", ancla: str = "", tipo: str = "", terminos: str =
             params["tipo"] = tipo
         if terminos:
             params["terminos"] = terminos
+        if tol != TOLERANCIA_POR_DEFECTO:
+            params["tol"] = f"{tol:g}"
     url = "/resultados" + (f"?{urlencode(params)}" if params else "")
     return f"{url}#{ancla}" if ancla else url
 
@@ -86,12 +105,13 @@ def terminos_de(texto: str) -> list[str]:
     return list(vistos)[:10]
 
 
-def consulta_de(url: str) -> tuple[str, str, str]:
-    """(q, tipo, términos) de una URL de resultados, como la que llega en ``volver``."""
+def consulta_de(url: str) -> tuple[str, str, str, float]:
+    """(q, tipo, términos, tolerancia) de una URL de resultados, como la que llega en ``volver``."""
     params = parse_qs(urlsplit(url).query)
     q = (params.get("q") or [""])[0].strip()
     tipo = (params.get("tipo") or ["ambos"])[0]
-    return q, tipo if tipo in TIPOS else "ambos", (params.get("terminos") or [""])[0]
+    return (q, tipo if tipo in TIPOS else "ambos", (params.get("terminos") or [""])[0],
+            tolerancia_de((params.get("tol") or [""])[0]))
 
 
 def url_entrevista(
@@ -162,9 +182,17 @@ def _plan_para_navegador(
                 "url_entrevista": url_entrevista(t.interview_id, t.clip_ids[0]),
             }
         )
+    reproducibles = [t for t in tramos if t["url_video"]]
     return {
         "tramos": tramos,
         "omitidos": list(plan.omitidos),
+        "composicion": {
+            # Lo que se reproduce seguido: solo los fragmentos con vídeo disponible.
+            # Cada corte cuenta: un tramo puede agrupar varios cortes seguidos (``clip_ids``).
+            "n_fragmentos": sum(len(t["clip_ids"]) for t in reproducibles),
+            "n_videos": len({t["interview_id"] for t in reproducibles}),
+            "duracion": round(sum(max(0.0, t["fin"] - t["inicio"]) for t in reproducibles), 2),
+        },
         "resumen": {
             "n_tramos": len(plan.tramos),
             "duracion_total": round(plan.duracion_total, 2),
@@ -363,9 +391,11 @@ def crear_app(
 
         def al_terminar() -> None:
             app.state.catalogo = cargar_catalogo(ajustes, app.state.busqueda.cortes)
+            app.state.sugerencias.invalidar()
 
         def al_indexar() -> None:
             app.state.buscador.recargar_subidas()
+            app.state.sugerencias.invalidar()
 
         def refrescar() -> None:
             """Tras borrar una entrevista: catálogo e índices de búsqueda al día."""
@@ -392,6 +422,7 @@ def crear_app(
                            https_only=ajustes.cookie_segura, same_site="lax")
     app.state.almacen = Almacen(ajustes.subidas_ruta / "subidas.db", ajustes.secreto)
     app.state.cola = None  # la crea el lifespan
+    app.state.sugerencias = sug.CacheSugerencias()
 
     plantillas = Jinja2Templates(directory=str(DIRECTORIO_APP / "templates"))
     app.state.plantillas = plantillas
@@ -400,6 +431,7 @@ def crear_app(
     env.filters["duracion"] = formatear_duracion
     env.filters["fecha"] = formatear_fecha
     env.filters["extracto"] = extracto
+    env.filters["iniciales"] = iniciales
     env.globals.update(
         url_resultados=url_resultados,
         url_entrevista=url_entrevista,
@@ -431,6 +463,21 @@ def crear_app(
         s = request.app.state
         return s.catalogo.vista(None if pid is None else s.almacen.interview_ids_de_proyecto(pid))
 
+    def miniaturas_de(request: Request) -> dict[str, str]:
+        """{interview_id: URL de su miniatura} del proyecto activo (la demo no tiene)."""
+        pid = proyecto_id_de(request)
+        if pid is None:
+            return {}
+        return {s.interview_id: url for s in request.app.state.almacen.subidas_de_proyecto(pid)
+                if (url := url_miniatura(s))}
+
+    def sugerencias_de(request: Request) -> list[str]:
+        """Sugerencias del ámbito (demo o proyecto activo), en caché hasta que cambie el catálogo."""
+        pid = proyecto_id_de(request)
+        catalogo = catalogo_de(request, pid)
+        clave = (pid, frozenset(e.interview_id for e in catalogo.todas()))
+        return request.app.state.sugerencias.obtener(clave, lambda: sug.calcular(catalogo.todas()))
+
     def estado(request: Request):
         s = request.app.state
         pid = proyecto_id_de(request)
@@ -440,7 +487,8 @@ def crear_app(
         vacia = Busqueda((), es_demo=False)
         return vacia, catalogo_de(request, pid), construir_plan(())
 
-    async def resolver_busqueda(request: Request, q: str, tipo: str, terminos: str):
+    async def resolver_busqueda(request: Request, q: str, tipo: str, terminos: str,
+                                tol: float = TOLERANCIA_POR_DEFECTO):
         """(búsqueda, plan, aviso): en directo si se puede; si no, la guardada (solo en la
         demo; en un proyecto, nada) y por qué."""
         s = request.app.state
@@ -456,7 +504,7 @@ def crear_app(
             return reserva, plan_reserva, f"El buscador en directo no está disponible: {motivo}."
         try:
             resultado = await run_in_threadpool(s.buscador.buscar, q, tipo, terminos_de(terminos),
-                                                proyecto_id=pid)
+                                                proyecto_id=pid, tolerancia=tol)
         except ErrorBusqueda as exc:
             return reserva, plan_reserva, f"No se ha podido buscar: {exc}."
         except Exception:  # un fallo inesperado no debe tumbar la página
@@ -482,20 +530,24 @@ def crear_app(
         motivo = request.app.state.buscador.motivo_no_disponible()
         return responder(request, "inicio.html", {
             "seccion": "inicio", "busqueda": busqueda, "es_demo": proyecto_id_de(request) is None,
-            "temas": catalogo.temas,
+            "temas": catalogo.temas, "sugerencias": sugerencias_de(request),
+            "min_sugerencias": sug.MIN_SUGERENCIAS, "tol": TOLERANCIA_POR_DEFECTO,
             "buscador_listo": motivo is None, "motivo_buscador": motivo,
         })
 
     @app.get("/catalogo", response_class=HTMLResponse)
     async def pagina_catalogo(request: Request, persona: str = "", tema: str = "", lugar: str = "",
-                              borrados: int | None = None, fallidos: int = 0):
+                              borrados: int | None = None, fallidos: int = 0, orden: str = "az"):
         busqueda, catalogo, _ = estado(request)
+        orden = orden if orden in ORDENES_CATALOGO else "az"
         # Solo en un proyecto propio se pueden marcar vídeos para quitarlos (nunca en la demo).
         proyecto = proyecto_actual(request)
-        subida_de_id = ({s.interview_id: s.id for s in request.app.state.almacen.subidas_de(proyecto.usuario_id, proyecto.id)}
-                        if proyecto else {})
+        subidas = (request.app.state.almacen.subidas_de(proyecto.usuario_id, proyecto.id) if proyecto else [])
+        subida_de_id = {s.interview_id: s.id for s in subidas}
+        fechas = {s.interview_id: s.creado for s in subidas}
+        minis = {s.interview_id: url for s in subidas if (url := url_miniatura(s))}
         todas = catalogo.todas()
-        filtradas = catalogo.filtrar(persona, tema, lugar)
+        filtradas = ordenar_entrevistas(catalogo.filtrar(persona, tema, lugar), orden, fechas)
         filas = []
         for e in filtradas:
             filas.append({
@@ -503,22 +555,25 @@ def crear_app(
                 "n_cortes": len(busqueda.de_entrevista(e.interview_id)),
                 "video": catalogo.estado_video(e.interview_id),
                 "subida_id": subida_de_id.get(e.interview_id),
+                "miniatura": minis.get(e.interview_id),
             })
         return responder(request, "catalogo.html", {
             "proyecto_borrable": proyecto, "borrados": borrados, "fallidos": max(fallidos, 0),
             "seccion": "catalogo", "filas": filas, "total": len(todas),
-            "persona": persona, "tema": tema, "lugar": lugar,
+            "persona": persona, "tema": tema, "lugar": lugar, "orden": orden,
             "temas": catalogo.temas, "lugares": catalogo.lugares,
             "hay_filtros": bool(persona.strip() or tema or lugar),
         })
 
     @app.get("/resultados", response_class=HTMLResponse)
-    async def pagina_resultados(request: Request, q: str = "", tipo: str = "ambos", terminos: str = ""):
+    async def pagina_resultados(request: Request, q: str = "", tipo: str = "ambos", terminos: str = "",
+                                tol: str = ""):
         catalogo = catalogo_de(request, proyecto_id_de(request))
         q = q.strip()
         tipo = tipo if tipo in TIPOS else "ambos"
         terminos = ", ".join(terminos_de(terminos))
-        busqueda, plan, aviso_buscador = await resolver_busqueda(request, q, tipo, terminos)
+        tol_valor = tolerancia_de(tol)
+        busqueda, plan, aviso_buscador = await resolver_busqueda(request, q, tipo, terminos, tol_valor)
         sin_video = [
             e for e in catalogo.todas()
             if busqueda.de_entrevista(e.interview_id)
@@ -536,7 +591,9 @@ def crear_app(
             "tipo": tipo, "terminos": terminos, "aviso_buscador": aviso_buscador,
             "buscador_listo": motivo is None, "motivo_buscador": motivo,
             "modelo_cargado": request.app.state.buscador.modelo_cargado,
-            "volver": url_resultados(q, "", tipo, terminos),
+            "tol": tol_valor, "sugerencias": sugerencias_de(request), "min_sugerencias": sug.MIN_SUGERENCIAS,
+            "miniaturas": miniaturas_de(request),
+            "volver": url_resultados(q, "", tipo, terminos, tol_valor),
             "plan": datos_plan, "tabla_plan": tabla,
             "sin_video": sin_video,
             "n_reproducibles": sum(1 for t in datos_plan["tramos"] if t["url_video"]),
@@ -557,8 +614,9 @@ def crear_app(
         # La búsqueda de la que se viene (la consulta va en «volver»): se vuelve a
         # resolver, casi siempre desde la caché, para listar sus cortes de esta entrevista.
         volver_url = volver_seguro(volver, url_resultados())
-        q, tipo, terminos = consulta_de(volver_url) if volver_url.startswith("/resultados") else ("", "ambos", "")
-        busqueda, _plan, _aviso = await resolver_busqueda(request, q, tipo, terminos)
+        q, tipo, terminos, tol = (consulta_de(volver_url) if volver_url.startswith("/resultados")
+                                  else ("", "ambos", "", TOLERANCIA_POR_DEFECTO))
+        busqueda, _plan, _aviso = await resolver_busqueda(request, q, tipo, terminos, tol)
 
         avisos: list[str] = []
         seleccion: dict[str, Any] | None = None
@@ -595,6 +653,20 @@ def crear_app(
 
     # ---- Vídeos ---------------------------------------------------------
 
+    @app.get("/miniaturas/{interview_id}")
+    async def servir_miniatura(request: Request, interview_id: str):
+        """Miniatura de un vídeo propio. Ajena, inexistente o sin miniatura: 404 (el HTML pone las iniciales)."""
+        uid = usuario_id_de(request)
+        if uid is None:
+            raise StarletteHTTPException(404, "No hay miniatura")
+        s = next((x for x in request.app.state.almacen.subidas_de(uid) if x.interview_id == interview_id), None)
+        fichero = miniaturas.ruta(ajustes, s.miniatura) if s else None
+        if fichero is None:
+            raise StarletteHTTPException(404, "No hay miniatura")
+        return FileResponse(fichero, media_type=miniaturas.TIPOS[fichero.suffix.lstrip(".")],
+                            headers={"Cache-Control": "private, max-age=86400",
+                                     "X-Content-Type-Options": "nosniff"})
+
     @app.api_route("/videos/{interview_id}", methods=["GET", "HEAD"])
     async def servir_video(request: Request, interview_id: str):
         _, catalogo, _ = estado(request)
@@ -628,7 +700,8 @@ def crear_app(
         }
 
     @app.get("/api/buscar")
-    async def api_buscar(request: Request, q: str = "", tipo: str = "ambos", terminos: str = ""):
+    async def api_buscar(request: Request, q: str = "", tipo: str = "ambos", terminos: str = "",
+                         tol: str = ""):
         """Búsqueda en directo. Responde 503 si el buscador no está disponible."""
         q = q.strip()
         if not q:
@@ -642,7 +715,7 @@ def crear_app(
             return JSONResponse({"detail": f"El buscador en directo no está disponible: {motivo}."}, status_code=503)
         try:
             resultado = await run_in_threadpool(buscador.buscar, q, tipo, terminos_de(terminos),
-                                                proyecto_id=pid)
+                                                proyecto_id=pid, tolerancia=tolerancia_de(tol))
         except ErrorBusqueda as exc:
             return JSONResponse({"detail": str(exc)}, status_code=422)
         busqueda = busqueda_en_directo(resultado)

@@ -55,6 +55,11 @@
         <option value="es" {% if idioma == 'es' %}selected{% endif %}>Castellano</option>
       </select>
     </div>
+    <div class="campo">
+      <label for="subida-miniatura"><span data-i18n="pan.miniatura_opcional">Miniatura (opcional: JPEG, PNG o WebP)</span></label>
+      <input id="subida-miniatura" name="miniatura" type="file" accept="image/jpeg,image/png,image/webp" data-previa="subida-miniatura-previa">
+      <canvas id="subida-miniatura-previa" class="miniatura-grande miniatura-previa" role="img" aria-label="Vista previa de la miniatura" hidden></canvas>
+    </div>
     <input type="hidden" name="proyecto_id" value="{{ proyecto_actual.id }}">
     <button id="subida-enviar" class="boton" type="submit">Subir</button>
   </form>
@@ -68,15 +73,30 @@
 
 <section class="bloque">
   <h2>Entrevistas de «{{ proyecto_actual.nombre }}»</h2>
+  <form id="form-buscar-subidas" method="get" action="/panel" class="filtros" role="search" aria-label="Buscar subidas">
+    <div class="campo campo-ancho">
+      <label for="buscar-subidas" data-i18n="pan.buscar">Buscar por nombre</label>
+      <input id="buscar-subidas" name="buscar" type="search" value="{{ buscar }}" maxlength="120" autocomplete="off">
+    </div>
+    <div class="campo">
+      <label for="orden-subidas" data-i18n="pan.ordenar">Ordenar</label>
+      <select id="orden-subidas" name="orden">
+        <option value="az" {% if orden != 'recientes' %}selected{% endif %} data-i18n="ord.az">A-Z</option>
+        <option value="recientes" {% if orden == 'recientes' %}selected{% endif %} data-i18n="ord.recientes">Más recientes</option>
+      </select>
+    </div>
+    <button class="boton" type="submit" data-i18n="pan.aplicar">Aplicar</button>
+  </form>
   <div class="tabla-envoltura">
     <table>
       <thead>
-        <tr><th><span class="saltar">Elegir</span></th><th>Persona</th><th>Estado</th><th>Error</th><th>Última actualización</th><th></th></tr>
+        <tr><th><span class="saltar">Elegir</span></th><th data-i18n="pan.miniatura">Miniatura</th><th>Persona</th><th>Estado</th><th>Error</th><th>Última actualización</th><th></th></tr>
       </thead>
       <tbody id="tabla-subidas" data-proyecto="{{ proyecto_actual.id }}">
         {% for s in subidas %}
         <tr>
           <td>{% if s.estado in ('categorizado', 'error') %}<input type="checkbox" name="subida" value="{{ s.id }}" form="form-mover" aria-label="Elegir {{ s.persona }}">{% endif %}</td>
+          <td class="celda-miniatura">{% set m = url_miniatura(s) %}{% if m %}<img class="miniatura-mini" src="{{ m }}" alt="">{% else %}<span class="retrato retrato-mini" aria-hidden="true">{{ s.persona[:1] | upper }}</span>{% endif %}<a href="/panel/subidas/{{ s.id }}/miniatura" data-i18n="pan.cambiar_miniatura">Miniatura</a></td>
           <td>{% if s.estado == 'categorizado' %}<a href="/entrevista/{{ s.interview_id }}">{{ s.persona }}</a>{% else %}{{ s.persona }}{% endif %}</td>
           <td>{{ textos_estado.get(s.estado, s.estado) }}</td>
           <td>{{ s.error or "" }}</td>
@@ -87,7 +107,8 @@
       </tbody>
     </table>
   </div>
-  <p id="sin-subidas" class="contador" {% if subidas %}hidden{% endif %}>Todavía no hay entrevistas en este proyecto.</p>
+  <p id="sin-subidas" class="contador" {% if hay_subidas %}hidden{% endif %}>Todavía no hay entrevistas en este proyecto.</p>
+  <p id="sin-coincidencias" class="contador" {% if not hay_subidas or subidas %}hidden{% endif %} data-i18n="pan.sin_coincidencias">Ninguna entrevista coincide con la búsqueda.</p>
   {% if proyectos | length > 1 %}
   <form id="form-mover" method="post" action="/panel/mover" class="filtros">
     <div class="campo">
@@ -103,4 +124,4 @@
 </section>
 {% endblock %}
 
-{% block scripts %}<script src="/static/js/panel.js"></script>{% endblock %}
+{% block scripts %}<script src="/static/js/miniatura_previa.js"></script><script src="/static/js/panel.js"></script>{% endblock %}

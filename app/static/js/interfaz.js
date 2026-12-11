@@ -167,7 +167,55 @@
     });
   }
 
+  // Tolerancia semántica: el número junto a la barra sigue al deslizador.
+  function tolerancia() {
+    Array.prototype.forEach.call(document.querySelectorAll("input[data-tolerancia]"), function (r) {
+      var salida = document.getElementById(r.id + "-valor");
+      if (!salida) return;
+      function pintar() { salida.textContent = Number(r.value).toFixed(1); }
+      r.addEventListener("input", pintar);
+      pintar();
+    });
+  }
+
+  // Sugerencias de búsqueda: al pulsar una, se escribe en la caja (la persona decide si busca).
+  function sugerencias() {
+    Array.prototype.forEach.call(document.querySelectorAll("[data-sugerencia]"), function (b) {
+      b.addEventListener("click", function () {
+        var q = document.getElementById("q");
+        if (!q) return;
+        q.value = b.getAttribute("data-sugerencia");
+        q.focus();
+      });
+    });
+  }
+
+  // Si una miniatura no carga, se vuelve a las iniciales (o se oculta).
+  function miniaturasRotas() {
+    Array.prototype.forEach.call(document.querySelectorAll("img.miniatura, img.miniatura-mini"), function (img) {
+      function cambiar() {
+        var ini = img.getAttribute("data-iniciales");
+        if (ini) {
+          var span = document.createElement("span");
+          span.className = img.getAttribute("data-clase") || "retrato";
+          span.setAttribute("aria-hidden", "true");
+          span.textContent = ini;
+          img.replaceWith(span);
+        } else {
+          img.hidden = true;
+        }
+        var aviso = img.getAttribute("data-error-id") && document.getElementById(img.getAttribute("data-error-id"));
+        if (aviso) aviso.hidden = false;
+      }
+      if (img.complete && img.naturalWidth === 0 && img.getAttribute("src")) cambiar();
+      else img.addEventListener("error", cambiar);
+    });
+  }
+
   function iniciar() {
+    tolerancia();
+    sugerencias();
+    miniaturasRotas();
     barraLateral();
     paneles();
     filasProyectos();
