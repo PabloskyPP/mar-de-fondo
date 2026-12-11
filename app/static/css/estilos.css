@@ -117,6 +117,9 @@ input[type="search"]:focus, select:focus { border-color: var(--mar); }
 .entradilla { font-size: 1.15rem; color: var(--tinta-suave); margin: 0.9rem 0 1.5rem; }
 .buscador { display: flex; flex-wrap: wrap; gap: 0.6rem; }
 .buscador input { flex: 1 1 18rem; }
+.buscador-proyecto { max-width: 36rem; }
+.buscador-proyecto input[type="search"] { flex: 0 1 22rem; padding: 0.45rem 0.65rem; }
+.buscador-proyecto button { padding: 0.45rem 0.8rem; }
 .buscador-compacto { max-width: 46rem; margin-bottom: 1rem; }
 .nota-buscador { margin-top: 0.75rem; font-size: 0.92rem; color: var(--tinta-suave); }
 
@@ -575,6 +578,9 @@ html.accesible .ficha-marca input { opacity: 1; border-color: #000; }
 .tolerancia-control input[type="range"] { flex: 1 1 auto; accent-color: var(--mar); min-height: 1.5rem; }
 .tolerancia-control output { min-width: 2.2rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 .tolerancia-ayuda { margin: 0; font-size: 0.8rem; color: var(--tinta-suave); }
+.tolerancia-inicio .tolerancia-control input[type="range"] { min-width: 0; margin: 0; }
+.tolerancia-inicio .tolerancia-ayuda { display: flex; justify-content: space-between; gap: 0.5rem; margin-right: 2.7rem; }
+.tolerancia-inicio .tolerancia-ayuda span:last-child { text-align: right; }
 .sugerencias { margin: 0.75rem 0 1rem; }
 .sugerencias-titulo { margin: 0 0 0.4rem; font-weight: 600; }
 .sugerencias-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.45rem; }
