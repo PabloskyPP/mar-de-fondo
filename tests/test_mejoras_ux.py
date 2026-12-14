@@ -68,10 +68,27 @@ def test_tolerancia_cero_es_literal(buscador):
     assert _ids(literal) == _ids(filtro)
 
 
+def _assert_casi_iguales(a, b):
+    """Igualdad exacta salvo floats, que se comparan con tolerancia (FAISS no es bit a bit estable)."""
+    if isinstance(a, float) and isinstance(b, float):
+        assert a == pytest.approx(b, abs=1e-5)
+    elif isinstance(a, dict) and isinstance(b, dict):
+        assert list(a) == list(b)
+        for k in a:
+            _assert_casi_iguales(a[k], b[k])
+    elif isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
+        assert len(a) == len(b)
+        for x, y in zip(a, b):
+            _assert_casi_iguales(x, y)
+    else:
+        assert a == b
+
+
 def test_tolerancia_por_defecto_no_cambia_la_busqueda(buscador):
     q = "como:Carmen_Vileda_Rey_hist02"
-    assert buscador.recuperar_candidatos(q) == buscador.recuperar_candidatos(q, tolerancia=1.0)
-    assert buscador.recuperar_candidatos(q) == buscador.recuperar_candidatos(q, tolerancia=7)
+    base = buscador.recuperar_candidatos(q)
+    _assert_casi_iguales(base, buscador.recuperar_candidatos(q, tolerancia=1.0))
+    _assert_casi_iguales(base, buscador.recuperar_candidatos(q, tolerancia=7))
     assert "tolerancia" not in buscador.buscar(q)["parametros"]
 
 
