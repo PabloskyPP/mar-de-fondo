@@ -1,11 +1,14 @@
 import json
 import runpy
+from pathlib import Path
 
 import faiss
 import numpy as np
 
 from app import vectores
 from app.config import Ajustes
+
+SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "comprobar_vectores_demo.py"
 
 
 def _correr(monkeypatch, ruido):
@@ -37,4 +40,4 @@ def test_script_falla_con_vectores_ajenos(monkeypatch):
 def test_script_sin_clave(monkeypatch):
     monkeypatch.delenv("MDF_OPENROUTER_CLAVE", raising=False)
     monkeypatch.chdir("/")  # sin .env a la vista
-    assert runpy.run_path("/home/agustin/src/terceros/mar-de-fondo/scripts/comprobar_vectores_demo.py")["main"]() == 2
+    assert runpy.run_path(str(SCRIPT))["main"]() == 2
