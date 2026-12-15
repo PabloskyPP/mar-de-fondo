@@ -572,6 +572,28 @@ html.accesible .lateral-nav a[aria-current="page"] { text-decoration: underline;
 html.accesible .ficha-marca input { opacity: 1; border-color: #000; }
 
 /* ---------- Tolerancia semántica y sugerencias ---------- */
+.controles-busqueda {
+  flex: 0 0 100%;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+
+.controles-busqueda .tolerancia {
+  min-width: 0;
+}
+
+.controles-busqueda input[type="range"] {
+  min-width: 0;
+  margin: 0;
+}
+
+@media (max-width: 40rem) {
+  .controles-busqueda {
+    grid-template-columns: 1fr;
+  }
+}
 .tolerancia { display: flex; flex-direction: column; gap: 0.15rem; flex: 0 1 15rem; font-size: 0.9rem; }
 .tolerancia label { color: var(--tinta-suave); }
 .tolerancia-control { display: flex; align-items: center; gap: 0.5rem; }

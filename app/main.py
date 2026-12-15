@@ -27,7 +27,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
 from .busqueda import (DIMENSION, TIPOS, TOLERANCIA_POR_DEFECTO, Buscador, Corpus, ErrorBusqueda,
-                       normalizar_tolerancia)
+                       normalizar_tolerancia, UMBRAL_POR_DEFECTO, normalizar_umbral)
 from .catalogo import ORDENES_CATALOGO, Catalogo, Entrevista, cargar_catalogo, ordenar_entrevistas
 from . import sugerencias as sug
 from .config import RAIZ, Ajustes, obtener_ajustes
@@ -81,7 +81,8 @@ def tolerancia_de(valor: Any) -> float:
 
 
 def url_resultados(q: str = "", ancla: str = "", tipo: str = "", terminos: str = "",
-                   tol: float = TOLERANCIA_POR_DEFECTO) -> str:
+                   tol: float = TOLERANCIA_POR_DEFECTO,
+                   umbral: float = UMBRAL_POR_DEFECTO) -> str:
     params: dict[str, str] = {}
     if q:
         params["q"] = q
@@ -91,6 +92,8 @@ def url_resultados(q: str = "", ancla: str = "", tipo: str = "", terminos: str =
             params["terminos"] = terminos
         if tol != TOLERANCIA_POR_DEFECTO:
             params["tol"] = f"{tol:g}"
+        if umbral != UMBRAL_POR_DEFECTO:
+            params["umbral"] = str(umbral)
     url = "/resultados" + (f"?{urlencode(params)}" if params else "")
     return f"{url}#{ancla}" if ancla else url
 
@@ -105,13 +108,14 @@ def terminos_de(texto: str) -> list[str]:
     return list(vistos)[:10]
 
 
-def consulta_de(url: str) -> tuple[str, str, str, float]:
-    """(q, tipo, términos, tolerancia) de una URL de resultados, como la que llega en ``volver``."""
+def consulta_de(url: str) -> tuple[str, str, str, float, float]:
+    """(q, tipo, términos, tolerancia, umbral) de una URL de resultados, como la que llega en ``volver``."""
     params = parse_qs(urlsplit(url).query)
     q = (params.get("q") or [""])[0].strip()
     tipo = (params.get("tipo") or ["ambos"])[0]
     return (q, tipo if tipo in TIPOS else "ambos", (params.get("terminos") or [""])[0],
-            tolerancia_de((params.get("tol") or [""])[0]))
+            tolerancia_de((params.get("tol") or [""])[0]),
+            normalizar_umbral((params.get("umbral") or [""])[0]))
 
 
 def url_entrevista(
@@ -488,9 +492,10 @@ def crear_app(
         return vacia, catalogo_de(request, pid), construir_plan(())
 
     async def resolver_busqueda(request: Request, q: str, tipo: str, terminos: str,
-                                tol: float = TOLERANCIA_POR_DEFECTO):
+                                tol: float = TOLERANCIA_POR_DEFECTO,
+                                umbral: float = UMBRAL_POR_DEFECTO):
         """(búsqueda, plan, aviso): en directo si se puede; si no, la guardada (solo en la
-        demo; en un proyecto, nada) y por qué."""
+        demo y sin umbral activo; en un proyecto, nada) y por qué."""
         s = request.app.state
         pid = proyecto_id_de(request)
         if pid is None:
@@ -499,12 +504,15 @@ def crear_app(
             reserva, plan_reserva = Busqueda((), es_demo=False, consulta=q), construir_plan(())
         if not q:
             return reserva, plan_reserva, None
+        if umbral > 0.0:
+            reserva = Busqueda((), es_demo=False, consulta=q)
+            plan_reserva = construir_plan(())
         motivo = s.buscador.motivo_no_disponible()
         if motivo:
             return reserva, plan_reserva, f"El buscador en directo no está disponible: {motivo}."
         try:
             resultado = await run_in_threadpool(s.buscador.buscar, q, tipo, terminos_de(terminos),
-                                                proyecto_id=pid, tolerancia=tol)
+                                                proyecto_id=pid, tolerancia=tol, umbral=umbral)
         except ErrorBusqueda as exc:
             return reserva, plan_reserva, f"No se ha podido buscar: {exc}."
         except Exception:  # un fallo inesperado no debe tumbar la página
@@ -532,6 +540,7 @@ def crear_app(
             "seccion": "inicio", "busqueda": busqueda, "es_demo": proyecto_id_de(request) is None,
             "temas": catalogo.temas, "sugerencias": sugerencias_de(request),
             "min_sugerencias": sug.MIN_SUGERENCIAS, "tol": TOLERANCIA_POR_DEFECTO,
+            "umbral": UMBRAL_POR_DEFECTO,
             "buscador_listo": motivo is None, "motivo_buscador": motivo,
         })
 
@@ -567,13 +576,14 @@ def crear_app(
 
     @app.get("/resultados", response_class=HTMLResponse)
     async def pagina_resultados(request: Request, q: str = "", tipo: str = "ambos", terminos: str = "",
-                                tol: str = ""):
+                                tol: str = "", umbral: str = ""):
         catalogo = catalogo_de(request, proyecto_id_de(request))
         q = q.strip()
         tipo = tipo if tipo in TIPOS else "ambos"
         terminos = ", ".join(terminos_de(terminos))
         tol_valor = tolerancia_de(tol)
-        busqueda, plan, aviso_buscador = await resolver_busqueda(request, q, tipo, terminos, tol_valor)
+        umbral_valor = normalizar_umbral(umbral)
+        busqueda, plan, aviso_buscador = await resolver_busqueda(request, q, tipo, terminos, tol_valor, umbral_valor)
         sin_video = [
             e for e in catalogo.todas()
             if busqueda.de_entrevista(e.interview_id)
@@ -591,9 +601,12 @@ def crear_app(
             "tipo": tipo, "terminos": terminos, "aviso_buscador": aviso_buscador,
             "buscador_listo": motivo is None, "motivo_buscador": motivo,
             "modelo_cargado": request.app.state.buscador.modelo_cargado,
-            "tol": tol_valor, "sugerencias": sugerencias_de(request), "min_sugerencias": sug.MIN_SUGERENCIAS,
+            "tol": tol_valor,
+            "umbral": umbral_valor,
+            "sugerencias": sugerencias_de(request),
+            "min_sugerencias": sug.MIN_SUGERENCIAS,
             "miniaturas": miniaturas_de(request),
-            "volver": url_resultados(q, "", tipo, terminos, tol_valor),
+            "volver": url_resultados(q, "", tipo, terminos, tol_valor, umbral_valor),
             "plan": datos_plan, "tabla_plan": tabla,
             "sin_video": sin_video,
             "n_reproducibles": sum(1 for t in datos_plan["tramos"] if t["url_video"]),
@@ -614,9 +627,13 @@ def crear_app(
         # La búsqueda de la que se viene (la consulta va en «volver»): se vuelve a
         # resolver, casi siempre desde la caché, para listar sus cortes de esta entrevista.
         volver_url = volver_seguro(volver, url_resultados())
-        q, tipo, terminos, tol = (consulta_de(volver_url) if volver_url.startswith("/resultados")
-                                  else ("", "ambos", "", TOLERANCIA_POR_DEFECTO))
-        busqueda, _plan, _aviso = await resolver_busqueda(request, q, tipo, terminos, tol)
+        q, tipo, terminos, tol, umbral = (
+            consulta_de(volver_url)
+            if volver_url.startswith("/resultados")
+            else ("", "ambos", "", TOLERANCIA_POR_DEFECTO, UMBRAL_POR_DEFECTO)
+        )
+        busqueda, _plan, _aviso = await resolver_busqueda(
+            request, q, tipo, terminos, tol, umbral)
 
         avisos: list[str] = []
         seleccion: dict[str, Any] | None = None
@@ -701,7 +718,7 @@ def crear_app(
 
     @app.get("/api/buscar")
     async def api_buscar(request: Request, q: str = "", tipo: str = "ambos", terminos: str = "",
-                         tol: str = ""):
+                         tol: str = "", umbral: str = ""):
         """Búsqueda en directo. Responde 503 si el buscador no está disponible."""
         q = q.strip()
         if not q:
@@ -715,7 +732,8 @@ def crear_app(
             return JSONResponse({"detail": f"El buscador en directo no está disponible: {motivo}."}, status_code=503)
         try:
             resultado = await run_in_threadpool(buscador.buscar, q, tipo, terminos_de(terminos),
-                                                proyecto_id=pid, tolerancia=tolerancia_de(tol))
+                                                proyecto_id=pid, tolerancia=tolerancia_de(tol),
+                                                umbral=normalizar_umbral(umbral))
         except ErrorBusqueda as exc:
             return JSONResponse({"detail": str(exc)}, status_code=422)
         busqueda = busqueda_en_directo(resultado)
