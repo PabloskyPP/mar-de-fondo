@@ -156,6 +156,27 @@ Las pruebas JS simulan el vídeo: comprueban la lógica (parada en `end`, seguir
 completa, encadenado, cambio de entrevista), **no** el comportamiento de un navegador real.
 Por eso existe la prueba manual de arriba.
 
+### Pruebas del umbral de confianza
+
+El archivo `tests/test_umbral.py` contiene 13 pruebas automatizadas que verifican:
+
+- Normalización de valores válidos, inválidos y fuera de rango.
+- Filtrado de candidatos por similitud coseno.
+- Aceptación de candidatos con puntuación igual al umbral.
+- Conservación del comportamiento original con el filtro desactivado.
+- Separación de las búsquedas en caché según el umbral utilizado.
+- Integración con la API, las plantillas HTML y los enlaces de navegación.
+- Gestión de búsquedas sin resultados y del fallo del buscador en directo.
+
+Para ejecutarlas:
+
+```bash
+python -m pytest tests/test_umbral.py -v
+```
+
+Las pruebas utilizan documentos del corpus y puntuaciones simuladas, por lo
+que no requieren descargar BGE-M3 ni realizar consultas a servicios externos.
+
 ## Cómo funciona lo que pedía la fase
 
 **Resultados → Entrevista.** Cada corte enlaza a `/entrevista/<interview_id>?clip=<clip_id>`.
@@ -238,7 +259,9 @@ casi iguales (el modelo es el mismo; pequeñas diferencias de coma flotante). Si
 
 1. BGE-M3 codifica el texto, en gallego o castellano y sin traducir; el vector se normaliza.
 2. Se consultan por separado el índice de **temas** y el de **historias**: hasta 15
-   candidatos de cada uno.
+   candidatos de cada uno. Si se activa el umbral de confianza, se descartan los
+   candidatos cuya similitud coseno sea inferior al valor seleccionado, antes
+   de la ordenación y selección de fragmentos.
 3. Se intercalan las posiciones (primero la historia en caso de empate). Se omite todo
    candidato cubierto en un 60 % o más por lo ya incluido de la misma entrevista. Se prefieren
    como mucho **dos fragmentos por persona** al principio; los demás **no se descartan**, pasan
@@ -250,11 +273,32 @@ aparecer literalmente*: filtran por texto exacto (sin distinguir mayúsculas ni 
 título, resumen y transcripción, examinando **todo** el índice. Restringen la búsqueda por
 significado; no la sustituyen.
 
-**Lo que no hace, a propósito.** No hay LLM, reranker ni umbral de similitud: una pregunta
-sin respuesta también recibe sus vecinos más cercanos. Por eso la interfaz avisa de que los
-resultados no garantizan pertinencia y de que no encontrar nada no demuestra que nadie hable
-del asunto. La validación formal de la recuperación sigue pendiente
-(`formal_retrieval_evaluation: pending` en el manifiesto del índice).
+**Umbral de confianza.** Filtro opcional de similitud coseno configurable desde
+el Explorador, la página de Resultados y la API mediante el parámetro `umbral`.
+
+- Rango de valores: de 0 a 1.
+- Incrementos en la interfaz: 0,05.
+- Valor por defecto: 0 (filtro desactivado; conserva el comportamiento original).
+- Los candidatos con similitud inferior al umbral se descartan antes de la
+  selección de fragmentos y la generación de la playlist.
+- Los candidatos cuya similitud sea igual al umbral se aceptan.
+- El umbral es independiente de la tolerancia semántica (`tol`) y se aplica
+  también cuando se utilizan restricciones de coincidencia literal.
+- La caché distingue las consultas realizadas con diferentes umbrales.
+- El valor seleccionado se conserva durante la navegación entre resultados
+  y entrevistas.
+- Si el buscador en directo no está disponible y el umbral está activo,
+  no se muestran resultados de demostración que no hayan pasado el filtro.
+
+Ejemplo de consulta mediante la API:
+
+`/api/buscar?q=falange&tol=1&umbral=0.45`
+
+**Lo que no hace, a propósito.** No hay LLM ni reranker. El umbral representa
+una puntuación mínima de similitud coseno, no una probabilidad de acierto.
+Los resultados no garantizan pertinencia y no encontrar nada no demuestra
+que nadie hable del asunto. La validación formal de la recuperación sigue
+pendiente (`formal_retrieval_evaluation: pending` en el manifiesto del índice).
 
 **Seguridad de los datos.** Al cargar, el buscador verifica con SHA-256 que el corpus y el
 índice son exactamente los del manifiesto: no se mezclan embeddings con un corpus distinto. Si
@@ -273,6 +317,26 @@ MDF_PRUEBA_MODELO=1 pytest tests/test_busqueda_modelo.py -s     # PowerShell: $e
 Una prueba manual: en `/resultados` escribe «Que lembran as mulleres das palilladas e das
 xuntanzas pola noite?». Deben salir los mismos 32 cortes que en la demostración, y
 «Cómo se ha construido esta lista» debe decir «15 temas y 15 historias» y 6 omitidos.
+
+**Validación funcional del umbral de confianza (15/12/2026).**
+
+Se realizó una prueba de recuperación en local con BGE-M3 (`BAAI/bge-m3`),
+FAISS y el corpus de demostración de seis entrevistas, manteniendo constante
+la consulta «falange» y la tolerancia semántica en 1,0.
+
+| Umbral | Cortes recuperados | Entrevistas |
+|---:|---:|---:|
+| 0,00 | 28 | 6 |
+| 0,45 | 3 | 3 |
+| 0,50 | 0 | 0 |
+| 0,90 | 0 | 0 |
+
+La prueba confirma que el filtro restringe la recuperación y permite devolver
+cero resultados cuando ningún candidato alcanza el umbral establecido.
+
+Estos resultados constituyen una validación funcional, no una evaluación formal
+de la pertinencia de los fragmentos. La determinación de un umbral óptimo
+mediante métricas de precisión, recall y F1 queda pendiente.
 
 ## Capítulos y transcripción reales
 
@@ -451,6 +515,12 @@ subidas previas quedan sin miniatura y muestran las iniciales.
   añade «Buscar por nombre» y «Ordenar».
 - **Tolerancia semántica:** control 0–1 (parámetro `tol`); 0 exige coincidencia literal y 1 admite
   resultados solo por significado.
+- **Umbral de confianza:** control 0–1 (parámetro `umbral`) con incrementos de 0,05.
+  Permite establecer la similitud coseno mínima exigida a los candidatos recuperados.
+  El valor 0 desactiva el filtro. Ambos deslizadores se muestran agrupados bajo el
+  cuadro de búsqueda, en dos columnas en pantallas amplias y en una columna en
+  pantallas pequeñas. El nuevo control y sus avisos están disponibles en castellano,
+  gallego e inglés.
 - **Sugerencias de búsquedas:** al menos tres por proyecto, calculadas a partir de los capítulos,
   guardadas en caché y recalculadas al cambiar el contenido indexado (procesar, borrar, mover,
   copiar y cualquier reconstrucción del índice, también la de la migración). Al pulsarlas rellenan el buscador.

@@ -13,7 +13,10 @@
          placeholder="Busca un tema, un lugar o una pregunta, en gallego o castellano"
          data-i18n-attr="placeholder:buscar.placeholder">
   <button type="submit" data-i18n="res.buscar">Buscar</button>
-  {% include "_tolerancia.html" %}
+  <div class="controles-busqueda">
+    {% include "_tolerancia.html" %}
+    {% include "_umbral.html" %}
+  </div>
   <details class="opciones-busqueda" {% if tipo != 'ambos' or terminos %}open{% endif %}>
     <summary data-i18n="res.opciones">Opciones de búsqueda</summary>
     <div class="opciones-rejilla">
@@ -153,7 +156,7 @@
 <ol class="cortes">
   {% for c in busqueda.cortes %}
   {% set ancla = ancla_corte(c.clip_id) %}
-  {% set retorno = url_resultados(q, ancla, tipo, terminos, tol) %}
+  {% set retorno = url_resultados(q, ancla, tipo, terminos, tol, umbral) %}
   <li class="corte" id="{{ ancla }}" data-clip="{{ c.clip_id }}">
     <p class="corte-cabecera">
       <span class="corte-n" data-i18n="res.corte_n" data-i18n-args='{{ {"n": loop.index} | tojson }}'>Corte {{ loop.index }}</span>
@@ -184,11 +187,13 @@
 </ol>
 
 <script type="application/json" id="plan-datos">{{ plan | tojson }}</script>
+{% elif aviso_buscador and umbral > 0 %}
+{# El aviso de búsqueda ya explica el fallo; no afirmar que no hay coincidencias. #}
 {% elif not busqueda.es_demo %}
 <div class="vacio" role="status">
   <h2 data-i18n="res.vacio_titulo">Ningún candidato cumple los filtros</h2>
   <p><span data-i18n="res.vacio_a">No se ha recuperado ningún fragmento</span>{% if busqueda.terminos %} <span data-i18n="res.vacio_terminos" data-i18n-args='{{ {"t": busqueda.terminos | join(' y ')} | tojson }}'>que contenga {{ busqueda.terminos | join(' y ') }}</span>{% endif %}.
-     <span data-i18n="res.vacio_b">Eso no demuestra que nadie hable del asunto: prueba con otras palabras o quita las palabras literales.</span></p>
+     <span data-i18n="res.vacio_b">Eso no demuestra que nadie hable del asunto: prueba con otras palabras, baja el umbral o quita las palabras literales.</span></p>
 </div>
 {% else %}
 <div class="vacio" role="status">

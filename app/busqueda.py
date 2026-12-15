@@ -11,16 +11,19 @@ Flujo de una consulta:
 2. Se consultan por separado el índice de **temas** (segmentos continuos) y el
    de **historias** (pueden tener varios intervalos discontinuos): hasta 15
    candidatos de cada uno. Si se piden términos literales, se examina todo el
-   índice y se conservan los candidatos que los contienen.
+   índice y se conservan los candidatos que los contienen. Si se activa el
+   umbral de similitud coseno, se descartan los candidatos cuya puntuación
+   sea inferior al valor seleccionado.
 3. Se intercalan las posiciones de ambos índices (primero la historia) y se
    aplican reglas explícitas: se omite un candidato cubierto en un 60 % o más
    por lo ya seleccionado de la misma entrevista, y se prefieren como mucho dos
    unidades por entrevistada en una primera pasada; las demás **no se
    descartan**, pasan a una segunda pasada.
 
-No hay LLM, reranker ni umbral de similitud: una consulta sin respuesta también
-recibe vecinos de FAISS. Los resultados son candidatos, no una garantía de
-pertinencia.
+No hay LLM ni reranker. El umbral de similitud coseno es configurable entre
+0 y 1; por defecto, 0 desactiva el filtro y conserva el comportamiento
+original. Los resultados son candidatos, no una garantía de pertinencia.
+El umbral no representa una probabilidad de acierto.
 
 Las dependencias pesadas (``faiss``, ``numpy``, ``sentence_transformers``) se
 importan solo al usarlas: sin ellas el portal arranca y usa la búsqueda guardada.
@@ -53,6 +56,8 @@ CONSULTAS_EN_CACHE = 64
 MAX_CARACTERES_CONSULTA = 1000
 # Tolerancia semántica: 1 = solo significado (el comportamiento de siempre), 0 = solo coincidencia literal.
 TOLERANCIA_POR_DEFECTO = 1.0
+# Umbral de similitud coseno: 0 = sin filtro.
+UMBRAL_POR_DEFECTO = 0.0
 LONGITUD_MINIMA_PALABRA = 3
 
 
@@ -218,6 +223,17 @@ def normalizar_tolerancia(valor: Any) -> float:
     if t != t or t in (float("inf"), float("-inf")):
         return TOLERANCIA_POR_DEFECTO
     return min(1.0, max(0.0, t))
+
+
+def normalizar_umbral(valor: Any) -> float:
+    """Umbral en [0, 1]; 0 desactiva el filtro."""
+    try:
+        u = float(valor)
+    except (TypeError, ValueError):
+        return UMBRAL_POR_DEFECTO
+    if u != u or u in (float("inf"), float("-inf")):
+        return UMBRAL_POR_DEFECTO
+    return min(1.0, max(0.0, u))
 
 
 def palabras_consulta(consulta: str) -> list[str]:
@@ -657,16 +673,19 @@ class Buscador:
     def recuperar_candidatos(self, pregunta: str, k_por_indice: int = K_POR_INDICE,
                              tipo: str = "ambos", terminos: list[str] | None = None,
                              vector: Any = None, proyecto_id: int | None = None,
-                             tolerancia: float = TOLERANCIA_POR_DEFECTO) -> dict[str, list[dict]]:
-        """Candidatos de cada índice por separado; SIN umbral automático de aceptación.
+                             tolerancia: float = TOLERANCIA_POR_DEFECTO,
+                             umbral: float = UMBRAL_POR_DEFECTO) -> dict[str, list[dict]]:
+        """Candidatos de cada índice por separado; con umbral opcional de similitud coseno.
 
         ``vector``: el de la consulta, si ya se calculó (``buscar`` lo hace fuera del cerrojo).
         ``proyecto_id``: proyecto en el que se busca (solo su índice); sin él, solo la demo.
         ``tolerancia``: 1 = solo por significado (``score_coseno``); 0 = solo los documentos que
         contienen todas las palabras de la consulta; entre medias se ordena por una mezcla de
         coseno y fracción de palabras presentes (``contiene_terminos``).
+        ``umbral``: similitud coseno mínima exigida; 0 desactiva el filtro.
         """
         tolerancia = normalizar_tolerancia(tolerancia)
+        umbral = normalizar_umbral(umbral)
         if proyecto_id is None:
             fuentes_de = self._cargar_indices()
         else:
@@ -693,6 +712,8 @@ class Buscador:
                 dist, filas = idx.search(v, cuantos)
                 for d, fila in zip(dist[0], filas[0]):
                     if int(fila) < 0:
+                        continue
+                    if umbral > 0.0 and float(d) < umbral:
                         continue
                     doc = docs[int(fila)]
                     if not contiene_terminos(doc, terminos):
@@ -722,15 +743,18 @@ class Buscador:
 
     def buscar(self, consulta: str, tipo: str = "ambos", terminos: list[str] | None = None,
                k_por_indice: int = K_POR_INDICE, proyecto_id: int | None = None,
-               tolerancia: float = TOLERANCIA_POR_DEFECTO) -> dict:
+               tolerancia: float = TOLERANCIA_POR_DEFECTO,
+               umbral: float = UMBRAL_POR_DEFECTO) -> dict:
         """Una consulta completa. Devuelve el mismo diccionario que exporta el cuaderno 08.
 
         ``proyecto_id``: proyecto en el que se busca (solo sus entrevistas); None = solo la demo.
         ``tolerancia``: 0 (literal) – 1 (semántica, por defecto); fuera de rango se recorta.
+        ``umbral``: similitud coseno mínima exigida; 0 desactiva el filtro.
         """
         consulta, tipo, terminos = self.validar_entrada(consulta, tipo, terminos)
         tolerancia = normalizar_tolerancia(tolerancia)
-        clave = (proyecto_id, consulta, tipo, tuple(terminos), k_por_indice, tolerancia)
+        umbral = normalizar_umbral(umbral)
+        clave = (proyecto_id, consulta, tipo, tuple(terminos), k_por_indice, tolerancia, umbral)
         with self._cerrojo:
             self._indices_de(proyecto_id)  # antes de la caché: si hay entrevistas nuevas, no sirve lo guardado
             if clave in self._cache:
@@ -745,7 +769,7 @@ class Buscador:
                 self._cache.move_to_end(clave)
                 return self._cache[clave]
             candidatos = self.recuperar_candidatos(consulta, k_por_indice, tipo, terminos, vector, proyecto_id,
-                                                   tolerancia)
+                                                   tolerancia, umbral)
             elegidos, rechazados = seleccionar_fragmentos(candidatos, max_fragmentos=None)
             resultado = {
                 "consulta": consulta, "terminos_obligatorios": terminos,
@@ -754,7 +778,8 @@ class Buscador:
                                "max_fraccion_cubierta": MAX_FRACCION_YA_CUBIERTA,
                                "prioridad_en_empate": PRIORIDAD_EN_EMPATE,
                                # Solo si no es la de siempre: así coincide con el cuaderno 08.
-                               **({} if tolerancia == TOLERANCIA_POR_DEFECTO else {"tolerancia": tolerancia})},
+                                **({} if tolerancia == TOLERANCIA_POR_DEFECTO else {"tolerancia": tolerancia}),
+                                **({} if umbral == UMBRAL_POR_DEFECTO else {"umbral": umbral})},
                 "candidatos": candidatos, "seleccion": elegidos,
                 "descartados": rechazados, "playlist": crear_playlist(elegidos),
             }

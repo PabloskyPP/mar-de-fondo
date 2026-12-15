@@ -38,18 +38,28 @@ En la cabecera puedes usar **Idioma** para elegir Castellano, Galego o English, 
 
 1. Abre el proyecto deseado y entra en **Explorador**.
 2. Escribe en la caja un tema, lugar o pregunta en gallego o castellano.
-3. Ajusta, si quieres, **Tolerancia semántica** y pulsa **Buscar en el archivo**.
+3. Ajusta, si quieres, **Tolerancia semántica** y **Umbral de confianza**. Pulsa **Buscar en el archivo**.
 4. En **Resultados**, revisa los fragmentos encontrados. La primera búsqueda puede tardar unos segundos.
 
 La tolerancia va de 0 a 1: en **0** se exigen las palabras de contenido de la consulta de forma literal; en **1** se buscan fragmentos por significado, aunque utilicen otras palabras. Los valores intermedios combinan ambos criterios.
+
+El **Umbral de confianza** permite establecer la similitud mínima exigida a los fragmentos encontrados. Va de 0 a 1, con incrementos de 0,05:
+
+- **0:** filtro desactivado (valor por defecto).
+- **Valores bajos:** permiten recuperar más fragmentos.
+- **Valores altos:** exigen una mayor similitud con la consulta y pueden dejar la búsqueda sin resultados.
+
+La tolerancia semántica y el umbral de confianza son controles independientes y pueden combinarse. El primero determina el criterio de búsqueda y el segundo establece la similitud mínima exigida.
+
+El umbral no representa una probabilidad de acierto. Puedes modificarlo tanto en el **Explorador** como en **Resultados**. Pulsa **Buscar** para aplicar los cambios. El valor seleccionado se conserva al abrir una entrevista desde los resultados y regresar a ellos.
 
 En **Sugerencias de búsquedas**, pulsa una sugerencia para colocarla en la caja y después busca. Se obtienen del contenido del proyecto; si no hay suficiente contenido, se muestra un aviso en su lugar. También puedes pulsar un tema de **¿Por dónde quieres empezar?** cuando se muestre.
 
 En **Resultados**, abre **Opciones de búsqueda** para elegir en **Buscar en**: **Temas e historias**, **Solo temas (segmentos continuos)** o **Solo historias (pueden tener varios tramos)**. En **Palabras que deben aparecer literalmente** puedes escribir términos separados por comas; restringen los resultados por título, resumen o transcripción, sin distinguir mayúsculas ni acentos. Pulsa **Buscar** para aplicar los cambios.
 
-La búsqueda por significado ofrece fragmentos próximos, pero no garantiza que respondan a la pregunta. Que no aparezcan resultados tampoco demuestra que no exista información: prueba otras palabras, aumenta la tolerancia o elimina filtros literales.
+La búsqueda por significado ofrece fragmentos próximos, pero no garantiza que respondan a la pregunta. Que no aparezcan resultados tampoco demuestra que no exista información: prueba otras palabras, aumenta la tolerancia, reduce el umbral de confianza o elimina filtros literales.
 
-La búsqueda en directo depende de que esté configurada y disponible. Si no lo está, se muestra una búsqueda guardada de demostración: el aviso lo indica y lo escrito no cambia esos resultados. Sin consulta también puede mostrarse una búsqueda guardada de ejemplo.
+La búsqueda en directo depende de que esté configurada y disponible. En la demostración pública, si no está disponible y el umbral de confianza está desactivado, se puede mostrar una búsqueda guardada: el aviso lo indica y lo escrito no cambia esos resultados. Si el umbral está activo, no se muestran resultados de demostración en sustitución de una consulta que no se ha podido realizar. Sin consulta también puede mostrarse una búsqueda guardada de ejemplo.
 
 ## Resultados y reproducción de fragmentos
 
@@ -120,7 +130,9 @@ Para cambiar su imagen, pulsa **Miniatura** en la fila:
 ## Problemas frecuentes
 
 - **No puedo registrarme o entrar:** comprueba el correo y la contraseña. Si el registro está cerrado o el panel no está configurado, contacta con la persona administradora. La recuperación de contraseña aún no funciona.
-- **Veo resultados inesperados o siempre los mismos:** comprueba el proyecto y el aviso de búsqueda. Si se muestra una demostración guardada, la búsqueda en directo no está disponible. Si está activa, prueba otra consulta o ajusta la tolerancia y los filtros.
+- **Veo resultados inesperados o siempre los mismos:** comprueba el proyecto y el aviso de búsqueda. Si se muestra una demostración guardada, puede que la búsqueda en directo no esté disponible. Si está activa, prueba otra consulta o ajusta la tolerancia, el umbral de confianza y los filtros.
+- **Aparecen demasiados fragmentos poco relacionados con mi consulta:** prueba a aumentar progresivamente el umbral de confianza y vuelve a buscar.
+- **No aparece ningún resultado:** prueba a reducir el umbral de confianza, utilizar otras palabras o eliminar los filtros literales. Comprueba también que el buscador en directo esté disponible.
 - **No veo mis vídeos:** revisa que hayas abierto el proyecto correcto y quita los filtros. En **Subidas**, comprueba el estado de procesamiento.
 - **Un vídeo no se reproduce:** puede faltar el archivo o no ser compatible con el navegador. Prueba otro navegador y contacta con la persona administradora si el aviso persiste.
 - **La subida falla o queda en cola:** revisa formato, tamaño, claves y mensaje de error. Reintenta cuando sea posible; si continúa, consulta con la persona administradora sobre espacio y configuración del servicio.

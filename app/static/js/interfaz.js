@@ -167,12 +167,16 @@
     });
   }
 
-  // Tolerancia semántica: el número junto a la barra sigue al deslizador.
+  // Tolerancia semántica y umbral de confianza: el número junto a cada barra sigue al deslizador.
   function tolerancia() {
     Array.prototype.forEach.call(document.querySelectorAll("input[data-tolerancia]"), function (r) {
       var salida = document.getElementById(r.id + "-valor");
       if (!salida) return;
-      function pintar() { salida.textContent = Number(r.value).toFixed(1); }
+      function pintar() {
+        salida.textContent = Number(r.value).toFixed(
+          Number(r.dataset.decimales || 1)
+        );
+      }
       r.addEventListener("input", pintar);
       pintar();
     });
