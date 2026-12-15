@@ -172,7 +172,7 @@
     Array.prototype.forEach.call(document.querySelectorAll("input[data-tolerancia]"), function (r) {
       var salida = document.getElementById(r.id + "-valor");
       if (!salida) return;
-      function pintar() { salida.textContent = Number(r.value).toFixed(1); }
+      function pintar() { salida.textContent = Number(r.value).toFixed(2); }
       r.addEventListener("input", pintar);
       pintar();
     });

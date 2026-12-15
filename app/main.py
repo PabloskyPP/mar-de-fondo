@@ -74,7 +74,7 @@ def ancla_corte(clip_id: str) -> str:
 
 
 def tolerancia_de(valor: Any) -> float:
-    """Tolerancia semántica de la URL, recortada a [0, 1]; vacía o inválida = 1 (por defecto)."""
+    """Similitud coseno mínima de la URL, recortada a [0, 1]; vacía o inválida = 0.35."""
     if valor is None or (isinstance(valor, str) and not valor.strip()):
         return TOLERANCIA_POR_DEFECTO
     return normalizar_tolerancia(valor)

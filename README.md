@@ -250,9 +250,9 @@ aparecer literalmente*: filtran por texto exacto (sin distinguir mayúsculas ni 
 título, resumen y transcripción, examinando **todo** el índice. Restringen la búsqueda por
 significado; no la sustituyen.
 
-**Lo que no hace, a propósito.** No hay LLM, reranker ni umbral de similitud: una pregunta
-sin respuesta también recibe sus vecinos más cercanos. Por eso la interfaz avisa de que los
-resultados no garantizan pertinencia y de que no encontrar nada no demuestra que nadie hable
+**Lo que no hace, a propósito.** No hay LLM ni reranker. El control de similitud mínima descarta
+los candidatos cuya similitud coseno queda por debajo del valor elegido (0,50 por defecto); aun
+así, los resultados no garantizan pertinencia y no encontrar nada no demuestra que nadie hable
 del asunto. La validación formal de la recuperación sigue pendiente
 (`formal_retrieval_evaluation: pending` en el manifiesto del índice).
 
@@ -517,6 +517,7 @@ py -3.11 -m venv .venv
 python -m pip install --upgrade pip
 4) Y dependencias de desarrollo:
 python -m pip install -e ".[dev]"
+python -m pip install -e ".[dev,busqueda]"
 5) Copiar archivos de ejemplo:
 Copy-Item .env.example .env
 6) Añadir líneas de código a .env:

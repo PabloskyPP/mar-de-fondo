@@ -28,7 +28,7 @@
     {%- if busqueda.terminos %}<span data-i18n="aviso.vivo_terminos" data-i18n-args='{{ {"t": busqueda.terminos | join(", ")} | tojson }}'>, con las palabras literales {{ busqueda.terminos | join(', ') }}</span>{% endif %}
     {%- if busqueda.tipo != 'ambos' %}<span data-i18n="aviso.vivo_solo_{{ busqueda.tipo }}">, solo en {{ busqueda.tipo }}</span>{% endif %}:
     <span data-i18n="aviso.cortes" data-i18n-args='{{ {"n": busqueda.cortes | length, "m": busqueda.n_entrevistas} | tojson }}'>{{ busqueda.cortes | length }} cortes de {{ busqueda.n_entrevistas }} entrevistas.</span>
-    <span data-i18n="aviso.vivo_a">Son los fragmentos más próximos en significado; no hay umbral de similitud, así que</span>
+    <span data-i18n="aviso.vivo_a">Los fragmentos mostrados alcanzan el umbral mínimo de similitud; aun así,</span>
     <strong data-i18n="aviso.vivo_b">no garantizan que respondan a la pregunta</strong><span data-i18n="aviso.vivo_c">, y que no salga nada no demuestra que nadie hable del asunto.</span>
   </p>
 </aside>

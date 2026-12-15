@@ -23,21 +23,10 @@ WEBP = b"RIFF\x00\x00\x00\x00WEBPVP8 " + b"\x00" * 32
 
 @pytest.mark.parametrize("valor, esperado", [
     (0, 0.0), (1, 1.0), (0.4, 0.4), ("0.7", 0.7), (-3, 0.0), (5, 1.0),
-    ("abc", 1.0), (None, 1.0), (float("nan"), 1.0), (float("inf"), 1.0),
+    ("abc", 0.50), (None, 0.50), (float("nan"), 0.50), (float("inf"), 0.50),
 ])
 def test_normalizar_tolerancia(valor, esperado):
     assert bq.normalizar_tolerancia(valor) == pytest.approx(esperado)
-
-
-def test_puntuacion_tolerante_mezcla_coseno_y_literal():
-    assert bq.puntuacion_tolerante(0.3, 1.0, 1.0) == pytest.approx(0.3)
-    assert bq.puntuacion_tolerante(0.3, 1.0, 0.0) == pytest.approx(1.0)
-    assert bq.puntuacion_tolerante(0.4, 0.5, 0.5) == pytest.approx(0.45)
-
-
-def test_palabras_consulta_ignora_las_cortas():
-    palabras = [p.casefold() for p in bq.palabras_consulta("la mina de Venezuela")]
-    assert palabras == ["mina", "venezuela"]
 
 
 @pytest.fixture
@@ -61,11 +50,17 @@ def _ids(salidas):
     return {c["id"] for lista in salidas.values() for c in lista}
 
 
-def test_tolerancia_cero_es_literal(buscador):
-    literal = buscador.recuperar_candidatos("carburo", k_por_indice=10_000, tolerancia=0)
-    filtro = buscador.recuperar_candidatos("carburo", k_por_indice=10_000, terminos=["carburo"])
-    assert _ids(literal), "la demo habla del carburo"
-    assert _ids(literal) == _ids(filtro)
+def test_tolerancia_filtra_por_similitud_coseno(buscador):
+    todos = buscador.recuperar_candidatos("carburo", k_por_indice=10_000, tipo="temas", tolerancia=0)["tema"]
+    puntuaciones = [c["score_coseno"] for c in todos]
+    assert puntuaciones and min(puntuaciones) < max(puntuaciones)
+
+    umbral = (min(puntuaciones) + max(puntuaciones)) / 2
+    filtrados = buscador.recuperar_candidatos(
+        "carburo", k_por_indice=10_000, tipo="temas", tolerancia=umbral)["tema"]
+    esperados = [c["id"] for c in todos if c["score_coseno"] >= umbral]
+    assert [c["id"] for c in filtrados] == esperados
+    assert len(filtrados) < len(todos)
 
 
 def _assert_casi_iguales(a, b):
@@ -86,25 +81,18 @@ def _assert_casi_iguales(a, b):
 
 def test_tolerancia_por_defecto_no_cambia_la_busqueda(buscador):
     q = "como:Carmen_Vileda_Rey_hist02"
-    base = buscador.recuperar_candidatos(q)
-    _assert_casi_iguales(base, buscador.recuperar_candidatos(q, tolerancia=1.0))
-    _assert_casi_iguales(base, buscador.recuperar_candidatos(q, tolerancia=7))
+    base = buscador.recuperar_candidatos(q, tolerancia=0.50)
+    _assert_casi_iguales(base, buscador.recuperar_candidatos(q))
+    _assert_casi_iguales(buscador.recuperar_candidatos(q, tolerancia=1.0),
+                         buscador.recuperar_candidatos(q, tolerancia=7))
     assert "tolerancia" not in buscador.buscar(q)["parametros"]
-
-
-def test_tolerancia_intermedia_sube_los_literales(buscador):
-    semantica = buscador.recuperar_candidatos("carburo", tipo="temas", tolerancia=1)["tema"]
-    mixta = buscador.recuperar_candidatos("carburo", tipo="temas", tolerancia=0.3)["tema"]
-    literales = _ids(buscador.recuperar_candidatos("carburo", k_por_indice=10_000, tipo="temas",
-                                                   tolerancia=0))
-    assert sum(c["id"] in literales for c in mixta) >= sum(c["id"] in literales for c in semantica)
-    assert mixta[0]["id"] in literales
 
 
 def test_resultados_y_api_aceptan_tol(buscador, carpeta_videos):
     with hacer_cliente(buscador=buscador, videos_dir=carpeta_videos) as c:
         html = c.get("/resultados?q=carburo&tol=0").text
-        assert 'name="tol"' in html and 'value="0"' in html
+        assert 'name="tol"' in html and 'value="0.50"' in html and 'step="0.05"' in html
+        assert "similitud coseno inferior" in html
         r = c.get("/api/buscar", params={"q": "carburo", "tol": "0"})
         assert r.status_code == 200
         assert c.get("/api/buscar", params={"q": "carburo", "tol": "99"}).status_code == 200
