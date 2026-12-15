@@ -41,6 +41,7 @@ from .proceso.cola import Cola, Segmentador
 from .proceso.scribe import Transcriptor, transcribir_scribe
 from .subidas import Almacen, Proyecto
 from .reproduccion import Plan, construir_plan
+from .transcripcion import subtitulos_desde_palabras
 from .resultados import (
     Busqueda,
     Corte,
@@ -57,6 +58,11 @@ log = logging.getLogger("mardefondo")
 
 DIRECTORIO_APP = Path(__file__).resolve().parent
 RUTAS_VOLVER_PERMITIDAS = {"/", "/resultados", "/catalogo"}
+TRANSCRIPCIONES_DEMO_SUBTITULOS = {
+    iid: RAIZ / "tests" / "datos" / "segmentacion" / f"{iid}_scribe_v2_wav_glg_forzado_raw.json"
+    for iid in ("Carmen_Vileda_Rey", "Maria_Antelo_Lema", "MariaJesusPensadoPerez",
+                "MariaJoseLiresMartinez", "MariaJoseRoa")
+}
 
 
 # ---------------------------------------------------------------------------
@@ -179,6 +185,7 @@ def _plan_para_navegador(
                 "inicio": round(t.inicio, 2),
                 "fin": round(t.fin, 2),
                 "url_video": f"/videos/{t.interview_id}" if disponibles.get(t.interview_id) else None,
+                "url_subtitulos": f"/api/subtitulos/{t.interview_id}",
                 "url_entrevista": url_entrevista(t.interview_id, t.clip_ids[0]),
             }
         )
@@ -642,6 +649,7 @@ def crear_app(
         return responder(request, "entrevista.html", {
             "seccion": "catalogo", "e": entrevista, "video": video,
             "url_video": f"/videos/{interview_id}" if video.disponible else None,
+            "url_subtitulos": f"/api/subtitulos/{interview_id}",
             "seleccion": seleccion, "avisos": avisos, "cortes": cortes,
             "volver": volver_url,
             "volver_clave": "volver_resultados" if volver_url.startswith("/resultados")
@@ -684,6 +692,35 @@ def crear_app(
         return FileResponse(video.ruta, media_type=tipo)
 
     # ---- API ------------------------------------------------------------
+
+    @app.get("/api/subtitulos/{interview_id}")
+    async def api_subtitulos(request: Request, interview_id: str, minuto: int = 0):
+        _, catalogo, _ = estado(request)
+        entrevista = catalogo.obtener(interview_id)
+        if entrevista is None:
+            raise StarletteHTTPException(404, "No existe la entrevista.")
+        if minuto < 0:
+            raise StarletteHTTPException(422, "El minuto no puede ser negativo.")
+
+        ruta = TRANSCRIPCIONES_DEMO_SUBTITULOS.get(interview_id) if proyecto_id_de(request) is None else None
+        if ruta is not None:
+            try:
+                with ruta.open(encoding="utf-8") as archivo:
+                    datos = json.load(archivo)
+                if not isinstance(datos, dict) or not isinstance(datos.get("words"), list):
+                    raise ValueError("falta la lista de palabras")
+                turnos = subtitulos_desde_palabras(datos["words"])
+            except (OSError, ValueError) as exc:
+                log.warning("No se pudieron cargar los subtítulos de %s: %s", interview_id, exc)
+                raise StarletteHTTPException(500, "No se pudieron cargar los subtítulos.") from exc
+        else:
+            turnos = entrevista.transcripcion
+        inicio, fin = minuto * 60, (minuto + 1) * 60
+        return JSONResponse(
+            [{"inicio": t.inicio, "fin": t.fin, "texto": t.texto}
+             for t in turnos if t.fin is not None and t.inicio < fin and t.fin > inicio],
+            headers={"Cache-Control": "private, no-store"},
+        )
 
     @app.get("/api/busqueda")
     async def api_busqueda(request: Request):

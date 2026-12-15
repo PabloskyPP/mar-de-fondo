@@ -168,12 +168,83 @@
     return { armar: armar, desarmar: desarmar, activo: function () { return limite !== null; } };
   }
 
+  // Pide solo el minuto actual y anticipa el siguiente al acercarse a su final.
+  function crearSubtitulos(video, salida, error) {
+    var url = null, generacion = 0, bloques = {}, pendientes = {}, fallidos = {};
+
+    function mostrar() {
+      if (!salida) return;
+      var t = video.currentTime;
+      var minuto = Math.floor(t / 60);
+      var bloque = bloques[minuto] || [];
+      var activo = bloque.find(function (s) { return s.inicio <= t && t < s.fin; });
+      salida.textContent = activo ? activo.texto : "";
+      salida.hidden = !activo;
+    }
+
+    function pedir(minuto) {
+      if (!url || minuto < 0 || bloques[minuto] || pendientes[minuto] || fallidos[minuto]) return;
+      var version = generacion;
+      pendientes[minuto] = true;
+      global.fetch(url + "?minuto=" + minuto).then(function (respuesta) {
+        if (!respuesta.ok) throw new Error("HTTP " + respuesta.status);
+        return respuesta.json();
+      }).then(function (datos) {
+        if (version !== generacion) return;
+        delete pendientes[minuto];
+        bloques[minuto] = datos;
+        Object.keys(bloques).forEach(function (clave) {
+          if (Math.abs(Number(clave) - Math.floor(video.currentTime / 60)) > 1) delete bloques[clave];
+        });
+        if (error) error.hidden = true;
+        mostrar();
+      }).catch(function (exc) {
+        if (version !== generacion) return;
+        delete pendientes[minuto];
+        fallidos[minuto] = true;
+        console.error("No se pudieron cargar los subtítulos", exc);
+        if (error) {
+          error.textContent = tr("js.error_subtitulos", null, "No se pudieron cargar los subtítulos.");
+          error.hidden = false;
+        }
+      });
+    }
+
+    function actualizar() {
+      if (!url || !salida || !isFinite(video.currentTime) || video.currentTime < 0) return;
+      var minuto = Math.floor(video.currentTime / 60);
+      pedir(minuto);
+      if (video.currentTime % 60 >= 50) pedir(minuto + 1);
+      mostrar();
+    }
+
+    function fijar(nuevaUrl) {
+      if (url === nuevaUrl) return;
+      url = nuevaUrl;
+      generacion++;
+      bloques = {};
+      pendientes = {};
+      fallidos = {};
+      if (salida) { salida.textContent = ""; salida.hidden = true; }
+      if (error) error.hidden = true;
+    }
+
+    video.addEventListener("timeupdate", actualizar);
+    video.addEventListener("seeked", actualizar);
+    video.addEventListener("loadedmetadata", actualizar);
+    return { fijar: fijar, actualizar: actualizar };
+  }
+
   // ------------------------------------------------------------------ Entrevista
 
   function iniciarEntrevista(raiz, doc) {
     var video = raiz.querySelector("video");
     var url = raiz.getAttribute("data-url-video");
     if (!video || !url) return null;
+    var subtitulos = crearSubtitulos(video, doc.getElementById("subtitulos-entrevista"),
+                                     doc.getElementById("error-subtitulos-entrevista"));
+    subtitulos.fijar(raiz.getAttribute("data-url-subtitulos"));
+    subtitulos.actualizar();
 
     function $(id) { return doc.getElementById(id); }
     var ui = {
@@ -453,6 +524,8 @@
 
     var tramos = JSON.parse(datosEl.textContent).tramos;
     var video = doc.getElementById("video-lista");
+    var subtitulos = crearSubtitulos(video, doc.getElementById("subtitulos-lista"),
+                                     doc.getElementById("error-subtitulos-lista"));
     var ui = {
       posicion: doc.getElementById("lista-posicion"),
       titulo: doc.getElementById("lista-titulo"),
@@ -523,6 +596,7 @@
 
       indice = k;
       var t = tramos[k];
+      subtitulos.fijar(t.url_subtitulos || null);
       pintarTramo(t);
       mensaje(omitidas.length
         ? tr("js.omitidos", { l: omitidas.join(", ") }, "Se omiten tramos sin vídeo disponible ({l}).")
@@ -531,6 +605,7 @@
       return prepararVideo(video, t.url_video, t.inicio, function (x) { saltoInterno = x; })
         .then(function (r) {
           if (mia !== generacion) return;
+          subtitulos.actualizar();
           if (!r.saltoOk || r.sinRangos) {
             mensaje(tr("js.sin_salto", { t: formatear(t.inicio) },
               "Este navegador no ha podido saltar a {t}. El servidor de vídeo debe admitir peticiones por rangos."));

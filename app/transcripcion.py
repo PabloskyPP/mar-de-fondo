@@ -152,6 +152,41 @@ def turnos_desde_palabras(palabras: list[Any]) -> tuple[Turno, ...]:
     ])
 
 
+def subtitulos_desde_palabras(palabras: list[Any]) -> tuple[Turno, ...]:
+    """Agrupa palabras con tiempos en subtítulos breves, sin inventar sus intervalos."""
+    salida: list[Turno] = []
+    tokens: list[str] = []
+    inicio: float | None = None
+    fin: float | None = None
+    hablante: str | None = None
+
+    def cerrar() -> None:
+        nonlocal tokens, inicio, fin, hablante
+        if tokens and inicio is not None and fin is not None:
+            salida.append(Turno(inicio, fin, _unir(tokens), hablante))
+        tokens, inicio, fin, hablante = [], None, None, None
+
+    for palabra in palabras:
+        if not isinstance(palabra, dict) or palabra.get("type") == "spacing":
+            continue
+        texto = leer_texto(palabra, "text")
+        desde, hasta = leer_inicio(palabra), leer_fin(palabra)
+        if texto is None or desde is None or hasta is None or desde < 0 or hasta <= desde:
+            continue
+        voz = leer_texto(palabra, "speaker_id")
+        evento = palabra.get("type") == "audio_event"
+        if tokens and (evento or voz != hablante or (fin is not None and desde - fin >= 1.0) or len(tokens) >= 8):
+            cerrar()
+        if not tokens:
+            inicio, hablante = desde, voz
+        tokens.append(texto)
+        fin = hasta
+        if evento or _cierra_frase(texto):
+            cerrar()
+    cerrar()
+    return tuple(salida)
+
+
 def turnos_desde_lista(lista: list[Any]) -> tuple[Turno, ...]:
     turnos: list[Turno] = []
     for item in lista:

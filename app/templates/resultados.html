@@ -131,8 +131,12 @@
 {% endif %}
 
 <section id="recopilacion" class="recopilacion" hidden aria-label="Reproductor de fragmentos" data-i18n-attr="aria-label:res.reproductor_aria">
-  <div class="recopilacion-video">
-    <video id="video-lista" controls playsinline preload="metadata"></video>
+  <div>
+    <div class="recopilacion-video">
+      <video id="video-lista" controls playsinline preload="metadata"></video>
+    </div>
+    <p class="subtitulos" id="subtitulos-lista" lang="gl" hidden></p>
+    <p class="aviso-subtitulos" id="error-subtitulos-lista" role="status" hidden></p>
   </div>
   <div class="recopilacion-info">
     <p class="rec-posicion" id="lista-posicion" aria-live="polite"></p>

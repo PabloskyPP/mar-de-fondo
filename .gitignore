@@ -9,6 +9,7 @@ __pycache__/
 
 # Pruebas JS
 tests/js/node_modules/
+tests/datos/segmentacion/*.json
 
 # Datos locales y vídeos (solo se versiona datos/demo)
 datos/*

@@ -27,6 +27,7 @@
   <section class="player" aria-label="Vídeo de la entrevista" data-i18n-attr="aria-label:ent.video_aria"
            id="reproductor"
            data-url-video="{{ url_video or '' }}"
+           data-url-subtitulos="{{ url_subtitulos }}"
            data-inicio="{{ seleccion.inicio if seleccion else '' }}"
            data-fin="{{ seleccion.fin if seleccion and seleccion.fin else '' }}"
            data-clip="{{ seleccion.clip_id if seleccion and seleccion.clip_id else '' }}"
@@ -36,6 +37,8 @@
       <div class="player-marco">
         <video id="video-entrevista" controls playsinline preload="metadata" src="{{ url_video }}"></video>
       </div>
+      <p class="subtitulos" id="subtitulos-entrevista" lang="gl" hidden></p>
+      <p class="aviso-subtitulos" id="error-subtitulos-entrevista" role="status" hidden></p>
 
       <div class="player-modo" id="modo" data-modo="{{ 'corte' if seleccion and seleccion.fin else 'completa' }}">
         <p class="modo-linea">

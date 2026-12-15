@@ -339,6 +339,7 @@
       "js.completa_corte": "Sin límite de final. El corte «{t}» era de {a} a {b}.",
       "js.sin_limite": "Sin límite de final.",
       "js.aviso_duracion": "Atención: el vídeo dura {v} y la transcripción corresponde a un audio de {t}. Si no son el mismo material, los capítulos y la transcripción pueden no caer en el instante correcto.",
+      "js.error_subtitulos": "No se pudieron cargar los subtítulos.",
       "js.une": " · une {n} cortes solapados",
       "js.fuera_rango": "El corte empieza después del final del vídeo; se ha ido al último instante disponible.",
       "js.sin_rangos": "Este navegador no ha podido saltar a ese segundo. El servidor de vídeo debe admitir peticiones por rangos.",
